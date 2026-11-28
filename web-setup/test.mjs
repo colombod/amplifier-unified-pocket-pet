@@ -11,7 +11,7 @@ const testBundle = (await build({stdin:{contents:'export * from "./flash.js";',r
   bundle:true,format:"esm",write:false})).outputFiles[0].contents;
 const allowed = new Set(["app.js","index.html","pet.png","style.css","firmware.bin","notices.txt"]);
 const server = createServer(async (req,res)=>{
-  const name=req.url.slice(1)||"index.html";
+  const name=new URL(req.url,"http://localhost").pathname.slice(1)||"index.html";
   if (name==="tests.js") {res.setHeader("Content-Type","text/javascript"); return res.end(testBundle);}
   if (!allowed.has(name)) {res.writeHead(404);return res.end();}
   res.setHeader("Content-Type",({"js":"text/javascript","html":"text/html","css":"text/css","png":"image/png"})[name.split(".").pop()]||"application/octet-stream");
@@ -116,23 +116,48 @@ try {
   const result=await page.evaluate(async()=>{
     const {prepareUpdate,writeUpdate,checkImage}=await import("./tests.js");
     const raw=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));const hex=s=>Uint8Array.from(s.match(/../g),v=>parseInt(v,16));
-    let last, file=new Blob(), lost=false;
+    let last, data, cursor, frameSize, waitingAck, file=new Blob(), fault="";
     const handle={getFile:async()=>file,createWritable:async()=>({write:async data=>{file=new Blob([data]);},close:async()=>{},abort:async()=>{}})};
-    const loader={chip:{readMac:async()=>"test-board"},transport:{read:async()=>hex(await flashMd5(...last))},
-      readFlash:async(a,n)=>{if(lost)throw Error("USB interrupted");last=[a,n];return raw(await flashRead(a,n));},
+    const loader={chip:{readMac:async()=>"test-board"}, ESP_READ_FLASH:0xd2,
+      async checkCommand(_label, op, payload) {
+        const args=new DataView(payload.buffer,payload.byteOffset,payload.byteLength);
+        if(op!==0xd2 || payload.byteLength!==16 || args.getUint32(12,true)!==1) throw Error("Invalid read window");
+        last=[args.getUint32(0,true),args.getUint32(4,true)];
+        frameSize=args.getUint32(8,true);
+        if(frameSize<1 || frameSize>1024) throw Error("Data frame exceeds link capacity");
+        data=raw(await flashRead(...last));cursor=0;waitingAck=false;
+        return 0;
+      },
+      transport:{
+        async read() {
+          if(fault==="disconnect") throw Error("USB interrupted");
+          if(waitingAck) throw Error("Missing frame acknowledgement");
+          if(cursor===data.length) return fault==="digest" ? new Uint8Array(16) : hex(await flashMd5(...last));
+          const packet=data.subarray(cursor,cursor+frameSize);
+          cursor+=packet.length;waitingAck=true;
+          return fault==="short" ? packet.subarray(1) : packet;
+        },
+        async write(ack) {
+          if(!waitingAck || ack.length!==4 || new DataView(ack.buffer,ack.byteOffset,4).getUint32(0,true)!==cursor)
+            throw Error("Invalid frame acknowledgement");
+          waitingAck=false;
+        }
+      },
       flashMd5sum:flashMd5,writeFlash:async opts=>{if(opts.eraseAll||opts.fileArray.length!==1)throw Error("unsafe write");await program(opts.fileArray[0].address,opts.fileArray[0].data.length);}};
     const device={loader,revision:2,mac:"test-board"};
     const expectFailure=async f=>{try{await f();return false;}catch{return true;}};
     const bad=await expectFailure(()=>checkImage(new Uint8Array(256),2,true));
-    lost=true;const interrupted=await expectFailure(()=>prepareUpdate(device,handle,()=>{}));lost=false;
+    const transportFailures=[];
+    for(fault of ["disconnect","short","digest"]) transportFailures.push(await expectFailure(()=>prepareUpdate(device,handle,()=>{})));
+    fault="";
     await alter();const tableRefused=await expectFailure(()=>prepareUpdate(device,handle,()=>{}));await alter();
     const broken={...handle,getFile:async()=>new Blob()};
     const diskRefused=await expectFailure(()=>prepareUpdate(device,broken,()=>{}));
     file=new Blob();
     const plan=await prepareUpdate(device,handle,()=>{});await writeUpdate(device,plan,()=>{});
     const replayRefused=await expectFailure(()=>writeUpdate(device,plan,()=>{}));
-    return [bad,interrupted,tableRefused,diskRefused,file.size,plan.installed.version,replayRefused];
+    return [bad,...transportFailures,tableRefused,diskRefused,file.size,plan.installed.version,replayRefused];
   });
-  assert.deepEqual(result,[true,true,true,true,16777216,"0.3.21-amplifier",true]);assert.equal(writes,1);assert.equal(corrupt,false);
+  assert.deepEqual(result,[true,true,true,true,true,true,16777216,"0.3.21-amplifier",true]);assert.equal(writes,1);assert.equal(corrupt,false);
   assert.deepEqual(errors,[]);console.log("PASS phone QR instructions, named selection between two pets, legacy cable match, USB pairing, Wi-Fi scan/save confirmation, independent credentials, lost acknowledgement and verified app-only update with synthetic flash.");
 } finally {await browser?.close();server.close();}

@@ -38,7 +38,8 @@ export async function checkImage(bytes, revision, installed = false) {
 export async function openUpdater(port) {
   const transport = new Transport(port, false);
   const terminal = { clean() {}, writeLine() {}, write() {} };
-  const loader = new ESPLoader({ transport, terminal, baudrate: 115200, romBaudrate: 115200 });
+  const loader = new ESPLoader({ transport, terminal, baudrate: 115200, romBaudrate: 115200,
+    serialOptions: {bufferSize: 64 * 1024} });
   try {
     await loader.detectChip("default_reset");
     const security = await loader.getSecurityInfo();
@@ -49,19 +50,50 @@ export async function openUpdater(port) {
     await loader.chip.postConnect(loader);
     await loader.runStub();
     requireCheck(loader.IS_STUB && await loader.detectFlashSize() === "16MB", "Expected a 16 MB Pocket Pet.");
+    // Configure the RAM stub for the whole detected flash, including addresses
+    // above the default size. This command never writes the flash itself.
+    const geometry = new DataView(new ArrayBuffer(24));
+    [0, SIZE, 65536, 4096, 256, 0xffff].forEach((word, i) => geometry.setUint32(i * 4, word, true));
+    await loader.checkCommand("set flash geometry", 0x0b, new Uint8Array(geometry.buffer));
     const revision = 100 * await loader.chip.getMajorChipVersion(loader) + await loader.chip.getMinorChipVersion(loader);
     return { loader, revision, mac: await loader.chip.readMac(loader), transport };
   } catch (e) { try { await loader.after("hard_reset"); } catch {} await transport.disconnect().catch(() => {}); throw e; }
 }
 async function readChecked(loader, address, size, progress) {
   const output = new Uint8Array(size);
-  for (let pos = 0; pos < size;) {
-    const count = Math.min(256 * 1024, size - pos);
-    const chunk = await loader.readFlash(address + pos, count);
-    // The stub appends one binary MD5 packet after each complete read.
-    const digest = await loader.transport.read(loader.FLASH_READ_TIMEOUT);
-    requireCheck(chunk.length === count && bytesToHex(digest) === checksum(chunk), "USB flash read failed verification.");
-    output.set(chunk, pos); pos += count; progress(pos / size);
+  // Each stub command ends with a binary MD5. Allow one 1 KiB data frame at a
+  // time so the USB driver can drain it before the stub sends the next frame.
+  const frameSize = 1024;
+  const command = new DataView(new ArrayBuffer(16));
+  command.setUint32(8, frameSize, true);
+  command.setUint32(12, 1, true);
+  const ack = new DataView(new ArrayBuffer(4));
+  let pos = 0;
+  try {
+    while (pos < size) {
+      const start = pos;
+      const count = Math.min(256 * 1024, size - start);
+      command.setUint32(0, address + start, true);
+      command.setUint32(4, count, true);
+      const result = await loader.checkCommand("read flash", loader.ESP_READ_FLASH, new Uint8Array(command.buffer));
+      requireCheck(result === 0, "The device refused the read.");
+      while (pos - start < count) {
+        const packet = await loader.transport.read(15000);
+        requireCheck(packet.length === Math.min(frameSize, start + count - pos), "Incomplete USB data frame.");
+        output.set(packet, pos);
+        pos += packet.length;
+        ack.setUint32(0, pos - start, true);
+        await loader.transport.write(new Uint8Array(ack.buffer));
+        if ((pos - start) % (16 * 1024) === 0) progress(pos / size);
+      }
+      const digest = await loader.transport.read(15000);
+      requireCheck(digest.length === 16 && bytesToHex(digest) === checksum(output.subarray(start, pos)),
+        "USB flash read failed verification.");
+      progress(pos / size);
+    }
+  } catch (error) {
+    output.fill(0);
+    throw new Error(`USB read stopped at ${pos} of ${size} bytes. ${error.message}`);
   }
   return output;
 }

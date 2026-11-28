@@ -31,6 +31,8 @@ For hands-free voice, teach your phrase on the pet and enable it after enrollmen
 
 ## If a step stops
 
+If the USB backup stops, flashing stays disabled. Choose **Restart and disconnect**, reconnect the pet, and start a new backup. A zero-byte file from an interrupted read is empty. Keep your last verified backup.
+
 | What you see | What to do |
 | --- | --- |
 | No port or several similar ports | Use a data cable and **Choose a USB port**. Follow the cable check for older builds. Leave the other devices connected. |
@@ -42,6 +44,6 @@ For hands-free voice, teach your phrase on the pet and enable it after enrollmen
 
 Run `npm ci` here. Run `npm run build -- /path/to/preview/unified_pet.bin` using the exact image identified in `firmware.json`. The reviewed preview binary is also included in the published setup archive. Independently rebuilt firmware can have a different digest because ESP-IDF embeds build metadata. Check the application first and update the pin intentionally when preparing a new preview.
 
-For `npm test`, set `PET_PRIOR_APP` to the public 0.3.21 release's unified_pet.bin and `PET_PARTITION_TABLE` to the supported build's partition-table.bin. Set `CHROME_PATH` when Chrome is outside the default macOS location. The tests use fake Web Serial and synthetic flash populated with public firmware bytes. They do not request a real port. The production firmware admission test is included in the app native suite. The Pages workflow deploys the digest-pinned, self-contained release archive when the pages/setup-preview branch advances.
+For `npm test`, set `PET_PRIOR_APP` to the public 0.3.21 release's unified_pet.bin and `PET_PARTITION_TABLE` to the supported build's partition-table.bin. Set `CHROME_PATH` when Chrome is outside the default macOS location. The tests use fake Web Serial and synthetic flash populated with public firmware bytes. They do not request a real port. The production firmware admission test is included in the app native suite. When the Pages branch advances, the workflow verifies the original release archive and rebuilds the browser installer from that branch. It checks the firmware against the pinned SHA-256 and compares the output byte for byte with the release before deployment.
 
 The 0.3.24 candidate recognizes the pinned 0.3.21 release, 0.3.22 setup preview and 0.3.23 wake preview. The deployed site and release archive have their own version pins. See [wake and attention](../docs/wake-and-attention.md) for the paired gateway requirement, configuration and outstanding physical checks.
