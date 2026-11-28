@@ -1039,6 +1039,19 @@ class Bridge:
                     return ()
             return self.reconcile_delivered(page, session_id=session_id)
 
+    def silent_reply_candidates(self, binding: Binding) -> list[tuple[str, str]]:
+        """Read-only display candidates. Leave the stopped flag, journal and voice epoch untouched."""
+        with self._lock:
+            if self._faulted or self._binding != binding:
+                return []
+            return [
+                (name[4:-5], record["text_sha256"]) for name, record in self._commands()
+                if record["binding"] == asdict(binding) and not record.get("reply_consumed")
+                and self._clock() - record["updated_at"] < RETENTION_S
+                and (record["state"] == "ACCEPTED" or (record["state"] == "SUPPRESSED"
+                    and record.get("reason") in ("epoch_stale", "late_reply_not_spoken")))
+            ]
+
     def timed_out_reply_state(self, command_id: str, expected: Binding | None) -> str:
         """Eligibility of this exact same-epoch timeout; no cleanup or mutation."""
         with self._lock:

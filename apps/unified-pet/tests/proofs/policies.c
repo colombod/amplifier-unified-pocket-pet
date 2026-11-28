@@ -7,6 +7,7 @@
 #include "power_gate.h"
 #include "power_axp2101.h"
 #include "live_protocol.h"
+#include "wake_policy.h"
 
 static uint32_t any_tick(void) { uint32_t value; __CPROVER_havoc_object(&value); return value; }
 static uint8_t any_byte(void) { uint8_t value; __CPROVER_havoc_object(&value); return value; }
@@ -118,8 +119,25 @@ static void power_and_audio(void)
     assert((live_pcm_peak(pcm,sizeof(pcm))==0) == (a==0 && b==0));
 }
 
+static void wake_wait_policy(void)
+{
+    int64_t begin,now;
+    __CPROVER_havoc_object(&begin);
+    __CPROVER_havoc_object(&now);
+    __CPROVER_assume(begin>=0 && now>=begin);
+    wake_wait_t wait={0};
+    assert(!wake_wait_expired(&wait,true,begin));
+    bool due=wake_wait_expired(&wait,true,now);
+    assert(due==(now-begin>=INT64_C(90000000)));
+    assert(!wake_wait_expired(&wait,true,now));
+    assert(!wake_wait_expired(&wait,false,now));
+    assert(!wait.waiting && !wait.closed);
+    assert(!wake_wait_expired(&wait,true,now));
+}
+
 int main(void)
 {
+    wake_wait_policy();
     wifi();
     buttons();
     power_claims();

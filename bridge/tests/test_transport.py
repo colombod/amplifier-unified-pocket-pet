@@ -677,6 +677,7 @@ CLASSIFIED_MODULES = frozenset(
         "companion.py",
         "core.py",
         "gateway_core.py",
+        "attention.py",  # private SQLite inbox, no network or subprocess
         "gateway_events.py",  # local file I/O only; EMPTY process/network surface
         "gateway_provider.py",
         "gateway_server.py",

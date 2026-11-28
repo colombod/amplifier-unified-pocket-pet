@@ -19,6 +19,7 @@ structure Session where
   deriving Repr, DecidableEq
 
 inductive Event where
+  | inboxWaitExpired (verified : Bool)
   | mute | tap | detected (phrase : Nat) | speech | submitted
   | exactReply | playbackDrained | linkedQuestion | tick
   deriving DecidableEq
@@ -36,12 +37,14 @@ def step (c : Config) (s : Session) (e : Event) (now : Nat) : Session :=
   else if active s.phase && now ≥ s.expires then
     {closed with attention := s.attention || e == .linkedQuestion}
   else match e with
+    | .inboxWaitExpired verified =>
+      if verified && c.enabled && s.phase == .waiting && now ≥ s.deadline then closed else s
     | .linkedQuestion => {s with attention := true}
     | .tap => if active s.phase then s else start
     | .detected phrase =>
       if c.enabled && s.phase == .armed && phrase == c.phrase then start else s
     | .speech => if s.phase == .listening then {s with deadline := now + 90} else s
-    | .submitted => if s.phase == .listening then {s with phase := .waiting} else s
+    | .submitted => if s.phase == .listening then {s with phase := .waiting, deadline := now + 90} else s
     | .exactReply => if s.phase == .waiting then {s with phase := .playing} else s
     | .playbackDrained =>
       if s.phase == .playing then {s with phase := .listening, deadline := now + 90} else s
@@ -69,4 +72,10 @@ theorem question_never_opens_muted (c s t) (h : s.phase = .muted) :
   simp [step,h,active]
 theorem cap_closes_wait (c s t) (h : s.phase = .waiting) (cap : s.expires ≤ t) :
     (step c s .exactReply t).phase = resting c := by simp [step,h,active,cap]
+theorem verified_pending_timeout_closes (c s t) (h : s.phase = .waiting)
+    (armed : c.enabled = true) (idle : s.deadline ≤ t) :
+    (step c s (.inboxWaitExpired true) t).phase = resting c := by
+  by_cases cap : s.expires ≤ t <;> simp [step,h,active,armed,idle,cap]
+theorem legacy_wait_preserves_media (c s t) (h : s.phase = .waiting) (room : t < s.expires) :
+    step c s (.inboxWaitExpired false) t = s := by simp [step,h,active,Nat.not_le.mpr room]
 end PocketWake

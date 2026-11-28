@@ -1,4 +1,5 @@
 #include "network.h"
+#include "wake_listener.h"
 #include "power_gate.h"
 #include <stdio.h>
 #include <assert.h>
@@ -45,6 +46,15 @@ static httpd_handle_t server;
 static pet_store_t storage;
 static char token[33];
 static bool credentials_present;
+static atomic_uint bridge_generation;
+unsigned network_bridge_generation(void){return atomic_load(&bridge_generation);}
+esp_err_t network_attention_credentials(setup_bridge_t *cfg,char *token_out,size_t cap) {
+    if(xSemaphoreTake(state_lock,pdMS_TO_TICKS(500))!=pdTRUE)return ESP_ERR_TIMEOUT;
+    bool saved=false;
+    esp_err_t err=setup_bridge_state(storage.own,cfg,&saved);
+    if(err==ESP_OK)err=cfg->enabled&&saved?setup_bridge_copy_token(storage.own,token_out,cap):ESP_ERR_INVALID_STATE;
+    xSemaphoreGive(state_lock);return err;
+}
 static bool mode_ready(void) {
     return state.bridge_valid&&(state.bridge_enabled?state.bridge_token_saved:state.key_saved);
 }
@@ -199,6 +209,8 @@ static cJSON *setup_status(bool phone) {
     network_status_t s; network_snapshot(&s);
     cJSON *o=cJSON_CreateObject();
     cJSON_AddStringToObject(o,"firmware_version",esp_app_get_description()->version);
+    cJSON_AddBoolToObject(o,"wake_trained",wake_trained());
+    cJSON_AddBoolToObject(o,"wake_enabled",wake_enabled());
     cJSON_AddBoolToObject(o,"connected",s.connected);
     cJSON_AddBoolToObject(o,"joining",s.joining);
     cJSON_AddBoolToObject(o,"key_saved",s.key_saved);
@@ -279,12 +291,22 @@ static esp_err_t apply_settings(setup_reply_t *reply_out,cJSON *json) {
     for(cJSON *i=json->child;i;i=i->next)if(i->string&&!strcmp(i->string,"action"))actions++;
     if(actions>1){cJSON_Delete(json);return setup_error(reply_out,HTTPD_400_BAD_REQUEST,"Duplicate setup action");}
     if(action) {
+        if(cJSON_IsString(action)&&!strcmp(action->valuestring,"wake_phrase")) {
+            cJSON *value=cJSON_GetObjectItemCaseSensitive(json,"enabled");
+            bool valid=cJSON_IsBool(value)&&json->child&&json->child->next&&!json->child->next->next;
+            bool enabled=cJSON_IsTrue(value);cJSON_Delete(json);
+            if(!valid||!wake_enable(enabled))
+                return setup_error(reply_out,HTTPD_400_BAD_REQUEST,"Teach a phrase on the pet first, or check the saved preference");
+            cJSON *reply=cJSON_CreateObject();cJSON_AddBoolToObject(reply,"wake_enabled",enabled);
+            return setup_result(reply_out,reply);
+        }
         if(cJSON_IsString(action)&&!strcmp(action->valuestring,"bridge_gateway")) {
             if(xSemaphoreTake(state_lock,pdMS_TO_TICKS(500))!=pdTRUE) {
                 cJSON_Delete(json);return setup_error(reply_out,HTTPD_500_INTERNAL_SERVER_ERROR,"Setup busy");
             }
             bool saved=state.bridge_token_saved;
             esp_err_t e=setup_bridge_save(storage.own,json,&saved);
+            atomic_fetch_add(&bridge_generation,1);
             refresh_bridge_mode(); /* also fences unresolved rollback, even when save failed */
             if(e==ESP_OK) {
                 if(!state.bridge_valid)e=ESP_ERR_INVALID_STATE;

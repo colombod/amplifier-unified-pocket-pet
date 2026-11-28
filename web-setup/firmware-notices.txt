@@ -1,9 +1,9 @@
 THIRD-PARTY NOTICES / APP LICENSE
-Amplifier Assistant, v0.3.22-setup-preview - ESP32-S3 application image only
+Amplifier Assistant, v0.3.23-wake-preview - ESP32-S3 application image only
 
 Application SHA-256:
-788ebaa69e73f0f9a837663d982aef9649ff1efa12262641e0d620088d8d91b0
-Application size: 7,513,872 bytes
+e8aacfd4dabdbbcc4f78f95a3593cca1207e76f829d0f8133028eea534e01168
+Application size: 7,540,944 bytes
 
 This file accompanies the application image only. It does not cover a separate
 bootloader, partition table, factory image, clean-board installer, or host

@@ -34,7 +34,12 @@ async function action(status, fn) {
 }
 const query = (op, data) => settings.request($("pair").value, op, data);
 const form = id => $(id).elements;
+let wakeOn=false;
 function showStatus(s) {
+  $("wakePrefs").hidden=typeof s.wake_trained!=="boolean";
+  wakeOn=s.wake_enabled===true;
+  $("wakeSwitch").disabled=!s.wake_trained;
+  $("wakeSwitch").textContent=wakeOn?"Disable wake phrase":"Enable saved phrase";
   $("usbStatus").textContent = [s.firmware_version,s.message,s.ssid].filter(Boolean).join(" · ");
 }
 async function closeSettings() {
@@ -59,6 +64,12 @@ $("connect").onclick = () => action("usbStatus", async () => {
 });
 $("disconnect").onclick = () => action("usbStatus", async () => { await closeSettings(); $("usbStatus").textContent="Disconnected"; });
 $("refresh").onclick = () => action("usbStatus", async () => showStatus(await query("status")));
+$("wakeSwitch").onclick=()=>action("usbStatus",async()=>{
+  const enabled=!wakeOn;
+  const result=await query("save",{action:"wake_phrase",enabled});
+  if(result.wake_enabled!==enabled)throw new Error("Wake setting unconfirmed. Refresh before retrying.");
+  showStatus(await query("status"));
+});
 const saves = {
   wifi: f => [{ssid:f.ssid.value, password:f.password.value, key:f.key.value}, null,
     "Wi-Fi join requested. Refresh connection status to confirm that Wi-Fi connected and the settings were saved."],

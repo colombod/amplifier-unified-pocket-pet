@@ -28,8 +28,9 @@ class PetUI(unittest.TestCase):
         # No substitute button with a different name may bind Stop at root.
         self.assertNotRegex(SOURCE, r'button\(screen,[^;]*bridge_stop_clicked')
         roots = re.findall(r'button\(screen,([^;]+)', SOURCE)
-        self.assertEqual(len(roots), 1)  # Settings; voice has its own constructor.
-        self.assertIn("settings_clicked", roots[0])
+        self.assertEqual(len(roots), 2)  # Settings and read-only inbox, plus the single mic control.
+        self.assertTrue(any("settings_clicked" in root for root in roots))
+        self.assertTrue(any("inbox_read" in root for root in roots))
 
     def test_normal_screens_have_no_qualification_controls(self):
         for text in (
@@ -93,16 +94,14 @@ class PetUI(unittest.TestCase):
                 self.assertNotIn("Tachikoma", text)
 
     def test_microphone_button_is_only_mic_on_and_mic_off(self):
-        # The whole tap handler: off when on, on when off. Nothing else.
         body = SOURCE.split("static void talk_clicked(lv_event_t *event){", 1)[1].split("\n}\n", 1)[0]
-        self.assertEqual(
-            [line.strip() for line in body.strip().splitlines()],
-            ["(void)event;live_status_t s;live_voice_snapshot(&s);",
-             "if(s.active)live_voice_stop();",
-             "else live_voice_start();"])
-        # Only that tap starts or stops voice: never a timer, refresh or reconnect.
-        self.assertEqual(SOURCE.count("live_voice_start("), 1)
-        self.assertEqual(SOURCE.count("live_voice_stop("), 1)
+        self.assertIn("live_voice_stop();if(wake_enabled())wake_enable(false);", body)
+        self.assertIn("else live_voice_start();", body)
+        self.assertIn("if(detected||(manual_until&&!wake_releasing()))", SOURCE)
+        self.assertEqual(SOURCE.count("live_voice_start("), 2)
+        self.assertEqual(SOURCE.count("live_voice_stop("), 2)
+        attention = SOURCE.split("static void inbox_read(",1)[1].split("static void inbox_seen(",1)[0]
+        self.assertNotIn("live_voice_start", attention)
         self.assertEqual(SOURCE.count("lv_obj_add_event_cb(talk_button,talk_clicked,LV_EVENT_CLICKED,NULL)"), 1)
         for text in ('"Mic off - tap to talk"', '"Mic on - tap to mute"', '"Tap to cancel"', '"Closing..."'):
             self.assertIn(text, SOURCE)

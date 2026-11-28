@@ -37,3 +37,6 @@ esp_err_t network_pause_setup(uint32_t timeout_ms);
 esp_err_t network_resume_setup(uint32_t timeout_ms);
 
 void network_usb_setup(char *frame,void (*send)(const char *,size_t));
+
+unsigned network_bridge_generation(void);
+esp_err_t network_attention_credentials(setup_bridge_t *cfg,char *token_out,size_t cap);

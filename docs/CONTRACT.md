@@ -58,7 +58,9 @@ The owner can opt into a configurable, locally recognized wake phrase and still 
 | Several questions arrive, including a replay or a newer revision | Deduplicate by identity and revision, surface the owning conversation and let the user select. Validate that the question is still open and that answering is authorized. A late answer for another request never preempts current playback. |
 | A session ends with accepted or uncertain work | Preserve the gateway journal and pending attention. Close audio without cancelling the work. Do not replay an uncertain answer. |
 
-The shipped LAN gateway uses a 90-second human-turn interval and a 600-second overall limit. Its host tests cover exact replies after 150 and 180 seconds. The setup preview ships phone and USB provisioning. Its microphone still starts by touch. On-device phrase recognition and background delivery of durable questions require separate implementation and acoustic and end-to-end qualification. The [Lean model](../apps/unified-pet/tests/proofs/Wake.lean) checks the proposed timing, phrase and mute transitions. It assumes authenticated, correctly correlated events. It models a pending question as a Boolean and does not establish transport, deduplication, wake accuracy, physical mute or battery life.
+The LAN gateway uses a 90-second human-turn interval and a 600-second overall limit. Ordinary active calls retain exact replies arriving after 150 and 180 seconds. In the 0.3.23 wake preview, a taught phrase can start a bridge call. When local wake is enabled and the gateway has confirmed silent-inbox support, 90 consecutive seconds in the waiting-for-work state can close the media session. The gateway keeps its accepted work. The pet retrieves the correlated reply through an authenticated, display-only channel. Reading or dismissing a question never grants microphone or approval authority.
+
+The current gateway targets its single bound chat. A trusted gateway-side producer can publish a new question or supersede its revision. The pet presents one message at a time. Cross-workspace discovery, automatic import of native Unified approval prompts and submitting a structured approval remain beyond this increment. See the [setup and test instructions](wake-and-attention.md). The [Lean model](../apps/unified-pet/tests/proofs/Wake.lean) checks policy transitions under correctly correlated inputs. Audio detection quality and physical battery consumption require separate measurements.
 
 ## Check and change
 
@@ -69,8 +71,8 @@ one increment into approval of the whole product. Record the agreed wording and
 notify affected owners when a consequential promise changes. Ordinary
 implementation choices within the agreement do not need a separate process.
 
-**Left open:** wake model provisioning, barge-in, notification and
-quiet-hours policy, and numeric latency or battery targets. Media adaptation
+Open choices include barge-in, notification and quiet-hours policy, and numeric
+latency or battery targets. Media adaptation
 and how to expose a native Unified overview remain implementation choices
 within the [architecture boundaries](ARCHITECTURE.md).
 

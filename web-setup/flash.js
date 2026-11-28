@@ -5,7 +5,10 @@ import manifest from "./firmware.json";
 
 const APP = 0x10000, SIZE = 0x1000000, CAP = 0xe00000;
 const tableDigest = "5a349f86ef3dc2e5421cfc191e2f70030b67eff9eb81fad7b1d0219e57657302";
-const releasedDigest = "337b6ff93d67527f675f0d2ac1e88b7f3660e819ad30ca3dcbfcc94bde9ff4a4";
+const releasedDigests = new Set([
+  "337b6ff93d67527f675f0d2ac1e88b7f3660e819ad30ca3dcbfcc94bde9ff4a4",
+  "788ebaa69e73f0f9a837663d982aef9649ff1efa12262641e0d620088d8d91b0"
+]);
 const checksum = bytes => bytesToHex(md5(bytes));
 export const sha = async bytes => bytesToHex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
 function requireCheck(ok, message) { if (!ok) throw new Error(message); }
@@ -28,7 +31,7 @@ export async function checkImage(bytes, revision, installed = false) {
   const end = Math.ceil((cursor + 1) / 16) * 16 + 32;
   requireCheck(end <= CAP && (installed ? end <= bytes.length : end === bytes.length), "Unexpected application length.");
   const digest = await sha(bytes.subarray(0, end));
-  requireCheck(digest === manifest.sha256 || (installed && digest === releasedDigest), "Unrecognized firmware digest. No update is available for this image.");
+  requireCheck(digest === manifest.sha256 || (installed && releasedDigests.has(digest)), "Unrecognized firmware digest. No update is available for this image.");
   return { version: text(48, 32), digest };
 }
 export async function openUpdater(port) {

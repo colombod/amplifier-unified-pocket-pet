@@ -23,3 +23,6 @@ esp_err_t audio_stream_open(audio_session_t **out);
 esp_err_t audio_stream_read(audio_session_t *session, void *pcm, unsigned bytes);
 esp_err_t audio_stream_write(audio_session_t *session, void *pcm, unsigned bytes);
 void audio_stream_close(audio_session_t *session);
+
+esp_err_t audio_wake_open(audio_session_t **out);
+void audio_wake_close(audio_session_t *session);

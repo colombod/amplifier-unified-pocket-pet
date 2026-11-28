@@ -19,6 +19,10 @@ project, not an official or endorsed Amplifier Unified product.
 
 The LAN preview is usable with **one selected chat and one request at a time**. Wait for the spoken answer before asking another question. Follow-ups are not queued; during a slow request the pet may speak once while sending and once while waiting for the reply. **Mic Off** ends the audio, not work Unified already accepted. There is no background playback, remote mic reopening, off-home device access, or on-device workspace switching in this release.
 
+## Wake preview
+
+The 0.3.23 source adds a speaker-trained wake phrase and a silent gateway inbox for the currently bound chat. The pet displays late replies and explicit gateway questions while media is closed. See [Wake phrase and silent gateway messages](docs/wake-and-attention.md) for enrollment, gateway integration and qualification.
+
 ## Phone and USB setup
 
 Open [Pocket Pet setup](https://colombod.github.io/amplifier-unified-pocket-pet/) for the phone setup guide, paired USB settings and a backup-first USB firmware updater. Desktop Chrome or Edge and a USB data cable are required for the browser USB features. The updater accepts the known 0.3.21-amplifier application on a provisioned Waveshare AMOLED 1.8 V2. The 0.3.22-setup-preview firmware adds paired USB settings. Phone setup works with either version.

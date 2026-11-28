@@ -24,7 +24,7 @@ try {
   const page=await browser.newPage({viewport:{width:390,height:844}});
   const errors=[];page.on("pageerror",e=>errors.push(e.message));
   await page.addInitScript(()=>{
-    let controller;
+    let controller,wake=false;
     window.framesReceived=[];
     const port={async open(){
       this.readable=new ReadableStream({start(c){controller=c;}});
@@ -33,7 +33,9 @@ try {
         if(!m)return;
         window.framesReceived.push({op:m[3],body:m[4]?JSON.parse(m[4]):null});
         const ok=m[2]==="test-pet" && !window.dropReply;
-        const msg=m[3]==="status"?{firmware_version:"setup-test",ssid:"pet Wi-Fi",message:"Ready"}:
+        if(ok&&m[4]?.includes('"wake_phrase"'))wake=JSON.parse(m[4]).enabled;
+        const msg=m[3]==="status"?{firmware_version:"setup-test",ssid:"pet Wi-Fi",message:"Ready",wake_trained:true,wake_enabled:wake}:
+           m[4]?.includes("wake_phrase")?{wake_enabled:wake}:
            m[4]?.includes("unified_target")?{unified_target_saved:true}:{};
         if(!window.dropReply)controller.enqueue(new TextEncoder().encode("\nPS1 "+m[1]+(ok?" OK "+JSON.stringify(msg):" ERR Pairing refused")+"\n"));
       }});
@@ -47,6 +49,9 @@ try {
   await page.fill("#pair","wrong-pin");await page.click("#connect");await page.waitForFunction(()=>document.querySelector("#usbStatus").textContent.includes("Pairing refused"));
   await page.fill("#pair","test-pet");await page.click("#connect");await page.waitForSelector("#settings:enabled");
   assert.equal(await page.inputValue('[name=ssid]'),"pet Wi-Fi");
+  await page.locator("#wakePrefs summary").click();await page.click("#wakeSwitch");
+  await page.waitForFunction(()=>document.querySelector("#wakeSwitch").textContent==="Disable wake phrase");
+  assert.equal((await page.evaluate(()=>framesReceived.find(f=>f.body?.action==="wake_phrase"))).body.enabled,true);
   await page.fill('[name=ssid]',"Café");await page.click("#wifi button");await page.waitForFunction(()=>document.querySelector("#usbStatus").textContent.includes("join requested"));
   assert.equal((await page.evaluate(()=>framesReceived.at(-1))).body.ssid,"Café");
   await page.getByText("Unified peer and Tailscale",{exact:true}).click();
