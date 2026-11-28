@@ -33,3 +33,14 @@ Repeating the same ID and revision is idempotent. A larger revision supersedes i
 - Run `python -m unittest tests.test_silent_attention` from `bridge` in its test environment for the real gateway handler, journal, binding and simulated delayed Unified response. Run the full gateway suite for compatibility.
 - On macOS, create a temporary fixture directory and pass it to `apps/unified-pet/tests/test_wake_speech.py` and `apps/unified-pet/tests/test_wake_worker.py`. The first uses the offline Samantha voice and FFmpeg. The second runs the production wake worker and DSP with a simulated codec, NVS and task scheduler.
 - Physical acceptance requires the matched board and gateway, a fresh private backup, the user's own voice, silence through the cutoff and a displayed late reply or new question with the mic closed. Host tests cannot establish those measurements.
+
+### Pre-flash results for 0.3.23-wake-preview
+
+The V2 app image is 7,540,944 bytes, SHA-256 `e8aacfd4dabdbbcc4f78f95a3593cca1207e76f829d0f8133028eea534e01168`. The copy packaged for the browser has the same digest.
+
+- Offline speech tests recognized both taught phrases on all six held-out clean, quieter and noise-mixed inputs. They recorded zero detections on 13 negative inputs with one synthesized speaker. The production wake worker passed enrollment, cancellation, preference-write failure and single-trigger codec handoff with simulated hardware.
+- The gateway integration test accepted one command, ended media after a simulated 90-second wait and fetched the exact reply 120 seconds later. Reading the message issued zero new commands or voice sessions. An older question receipt left the updated question pending. All 1,608 gateway tests passed.
+- The app, historical root and shared native suites passed. The audio backpressure harness initially missed its backlog target on host timers. It now holds the simulated transport until both the original delay and the intended backlog have occurred. The queue bounds, byte accounting and production voice path retain their original checks.
+- Lean checked the wake policy. CBMC passed 380 checks across the policy harness. Setup-page and browser tests passed with simulated USB flash and settings.
+
+Physical enrollment, false wakes in the owner's room, battery draw and delivery through the installed gateway still require the V2 hardware and matching gateway deployment.
