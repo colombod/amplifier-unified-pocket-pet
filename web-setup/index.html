@@ -2,14 +2,14 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <title>Pocket Pet · Setup</title><link rel="icon" href="pet.png"><link rel="stylesheet" href="style.css"><script type="module" src="app.js"></script></head>
-<body><header><span class="wordmark">Amplifier <b>/</b> Pocket Pet</span><a href="https://github.com/colombod/amplifier-unified-pocket-pet">Project</a></header>
-<main><div class="intro"><div><h1>Pet setup</h1><p>Scan the code on your pet for phone setup, or plug it into your computer for USB settings and firmware updates.</p><small>Waveshare ESP32-S3 Touch AMOLED 1.8 · V2</small></div><img src="pet.png" alt="Amplifier Assistant" width="120" height="130"></div>
+<body><header><span class="wordmark">Amplifier <b>/</b> Pocket Pet</span><a href="https://github.com/colombod/amplifier-unified-pocket-pet">GitHub repository</a></header>
+<main><div class="intro"><div><h1>Set up your pet</h1><p>Use your phone to scan the pet’s QR code, or connect a USB data cable to configure or update it from your computer.</p><small>Waveshare ESP32-S3 Touch AMOLED 1.8 V2 · Preview 0.3.24</small></div><img src="pet.png" alt="Amplifier Assistant" width="120" height="130"></div>
 <nav aria-label="Setup method"><button aria-pressed="true" data-view="phone">Phone setup</button><button aria-pressed="false" data-view="usb">USB settings</button><button aria-pressed="false" data-view="update">Firmware</button></nav>
 <section id="phone"><h2>Connect with your phone</h2><ol><li>On the pet, open <strong>Settings → Phone setup</strong>.</li><li>Scan the QR code on the pet with your phone camera to join its setup Wi-Fi. You can also join using the displayed network name and password. Stay connected if your phone reports no internet.</li><li>Open the local setup page, save your settings and choose <strong>Done</strong> when the pet confirms the connection.</li></ol><a class="primary" href="http://192.168.4.1/" rel="noreferrer">Open pet setup</a><p class="hint">The setup page lives on the pet at 192.168.4.1.</p></section>
 <section id="usb" hidden><h2>Set up over USB</h2>
 <div id="pairing"><p>Connect the pet with a USB data cable. On its screen, open <strong>Settings → Phone setup</strong> to see its device name and pairing password.</p>
 <button class="primary" id="connect">Find a pet</button>
-<details><summary>Finding the right port</summary><p>Use desktop Chrome or Edge. If two ports look alike, unplug only the pet and choose the port that returns when you reconnect it. USB settings work on setup-preview 0.3.22 and later compatible builds.</p></details></div>
+<details><summary>Finding the right port</summary><p>Use desktop Chrome or Edge. If two ports look alike, unplug only the pet and choose the port that returns when you reconnect it. Firmware 0.3.21 needs an update before it can save settings over USB. Choose Firmware to install this preview, or use Phone setup now.</p></details></div>
 <p role="status" id="usbStatus">Ready to pair</p>
 <div id="identity" hidden><h3 id="identityTitle">Is this your pet?</h3>
 <dl class="facts"><dt>Firmware</dt><dd id="petVersion"></dd><dt id="networkLabel">Setup network</dt><dd id="petNetwork"></dd></dl>
@@ -20,16 +20,18 @@
 <div id="wifiScan" hidden><label for="networks">Nearby networks</label><select id="networks"><option value="">Enter a network name</option></select> <button id="scan" type="button">Scan networks</button></div><label>2.4 GHz network name<input name="ssid" maxlength="32" required></label><label>Wi-Fi password<small id="wifiPassHint"></small><input name="password" type="password" maxlength="63" autocomplete="off"></label><label>Standalone OpenAI key <small>Optional with a configured bridge or saved key</small><input type="password" name="key" maxlength="255" autocomplete="off"></label><button>Connect to Wi-Fi</button></form>
 <p id="wifiResult" role="status" hidden></p>
 <!-- phone settings -->
-<p class="hint">The pet uses the chat paired on its gateway. For a new gateway or a different project, follow <a href="https://github.com/colombod/amplifier-unified-pocket-pet/blob/main/docs/team-prototype.md#2-prepare-unified-and-the-gateway" target="_blank" rel="noreferrer">Unified pairing and chat selection</a>.</p>
+<p class="hint">The pet uses the chat paired on its gateway. For a new gateway or a different project, follow <a href="https://github.com/colombod/amplifier-unified-pocket-pet/blob/v0.3.24-setup-preview/docs/team-prototype.md#2-prepare-unified-and-the-gateway" target="_blank" rel="noreferrer">Unified pairing and chat selection</a>.</p>
 <button id="refresh">Refresh connection status</button></fieldset></section>
 <section id="update" hidden><h2>Update firmware</h2>
-<ol class="steps" id="updateSteps" aria-label="Firmware progress"><li aria-current="step">Identify pet</li><li>Back up</li><li>Install</li><li>Verify</li></ol><p>Install <strong>0.3.24-setup-preview</strong> on a recognized 0.3.21, 0.3.22 or 0.3.23 pet. This preview adds named USB discovery and Wi-Fi scanning. Its browser update path has host-test coverage and awaits a physical installation test.</p>
-<p>Connecting for an update restarts the pet. Finish any voice session first. Keep a private copy of the backup; it contains device credentials.</p>
+<ol class="steps" id="updateSteps" aria-label="Firmware progress"><li aria-current="step">Identify pet</li><li>Back up</li><li>Install</li><li>Verify</li></ol><p>Install <strong>0.3.24-setup-preview</strong> on a recognized 0.3.21, 0.3.22 or 0.3.23 pet. Use a USB data cable and desktop Chrome or Edge. Close any serial monitor using the port.</p>
+<p>Finish any voice session first. Connecting for an update restarts the pet. Save the 16 MB backup in a new private file on your computer. It contains device credentials.</p>
 <label class="check"><input type="checkbox" id="v2">I have the Waveshare AMOLED 1.8 V2 Pocket Pet.</label>
 <div class="actions"><button class="primary" id="identify">Connect for update</button><button id="backup" disabled>Save full backup</button><button id="flash" disabled>Flash firmware</button><button id="restart" hidden>Restart and disconnect</button></div>
-<progress id="progress" max="1" value="0" hidden aria-label="Firmware operation progress"></progress><p id="flashStatus" role="status">Select your board to begin.</p></section>
+<progress id="progress" max="1" value="0" hidden aria-label="Firmware operation progress"></progress><p id="flashStatus" role="status">Select your board to begin.</p>
+<details><summary>What happens after flashing?</summary><p>The installer reads the application back and checks the surrounding flash against your backup. After the restart, open <strong>Settings → Phone setup</strong> and check for <strong>0.3.24-setup-preview</strong>. Then choose USB settings to pair.</p><p>If verification fails, keep the backup and leave the pet powered. See the <a href="https://github.com/colombod/amplifier-unified-pocket-pet/blob/v0.3.24-setup-preview/web-setup/README.md#if-a-step-stops">recovery guidance</a> before trying another write.</p></details>
+<p class="hint">Preview qualification covers simulated USB devices and flash. The first physical browser update on this version is still to be verified.</p></section>
 </main>
 <dialog id="deviceChooser" aria-labelledby="chooseTitle"><h2 id="chooseTitle">Choose your pet</h2>
 <p id="chooseMessage" role="status"></p><div id="foundPets" class="actions"></div>
 <div class="actions"><button id="browsePorts">Choose a USB port</button><button id="cancelChooser">Cancel</button></div></dialog>
-<footer><span>Amplifier Pocket Pet</span><a href="./notices.txt">Licenses</a></footer></body></html>
+<footer><a href="https://github.com/colombod/amplifier-unified-pocket-pet/blob/v0.3.24-setup-preview/web-setup/README.md">Setup guide</a><a href="https://github.com/colombod/amplifier-unified-pocket-pet/releases/tag/v0.3.24-setup-preview">Release notes</a><a href="./notices.txt">Licenses</a></footer></body></html>

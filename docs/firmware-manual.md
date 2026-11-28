@@ -1,10 +1,6 @@
 # Amplifier Assistant firmware user manual
 
-This guide is for the **Waveshare ESP32-S3-Touch-AMOLED-1.8 V2** running
-**Amplifier Assistant**, firmware `0.3.21-amplifier`. It covers using the pet and configuring it in your phone’s browser; there
-is no phone app to install. For the correct board, installing or updating the
-firmware without losing settings, and preparing the Linux gateway, start with
-the [setup and build guide](team-prototype.md#start-here).
+Use this manual for the pet’s controls and the values requested by its setup screen. The phone illustrations show the 0.3.21 interface. For preview **0.3.24**, start with the [phone and USB setup guide](../web-setup/README.md), [open the installer](https://colombod.github.io/amplifier-unified-pocket-pet/#firmware), or learn how to [teach a wake phrase](wake-and-attention.md). The [setup and build guide](team-prototype.md#start-here) covers new boards and Linux gateway pairing.
 
 In the LAN preview, the pet talks to **one selected Unified chat**, one request
 at a time. The pet and its gateway must be on the same LAN. A phone connected

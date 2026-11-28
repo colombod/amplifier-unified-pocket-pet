@@ -18,8 +18,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          gh release download v0.3.22-setup-preview --repo "$REPO" --pattern pocket-setup-site.zip
-          echo '486a357ce6311c533c4cc5f51dfa30c1dae5f8b779b2f016ee2d29446d714dae  pocket-setup-site.zip' | sha256sum --check
+          gh release download v0.3.24-setup-preview --repo "$REPO" --pattern pocket-setup-site.zip
+          echo '53c816d76710e4b7468e4fafe2dca7f53b6f4b10e645d26af9f770fe243500e1  pocket-setup-site.zip' | sha256sum --check
           unzip -q pocket-setup-site.zip -d site
       - uses: actions/upload-pages-artifact@v3
         with:

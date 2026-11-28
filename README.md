@@ -4,12 +4,18 @@
 
 <img src="assets/amplifier-assistant-preview.png" width="192" height="208" alt="Amplifier Assistant, the blue hovering mascot, from an exported RGB565 frame" />
 
-This checkout uses the Amplifier mascot and **Amplifier Assistant** name. The
-published `v0.3.19-lan-preview.3` linked below predates the new artwork and name;
-its physical evidence does not qualify the new firmware. This is a companion
-project, not an official or endorsed Amplifier Unified product.
+[**Open Pocket Pet setup**](https://colombod.github.io/amplifier-unified-pocket-pet/) · [**Install preview 0.3.24**](https://colombod.github.io/amplifier-unified-pocket-pet/#firmware) · [GitHub release](https://github.com/colombod/amplifier-unified-pocket-pet/releases/tag/v0.3.24-setup-preview)
 
-[**Set up your first Pocket Pet**](docs/team-prototype.md#start-here) · [Download the LAN preview source](https://github.com/colombod/amplifier-unified-pocket-pet/releases/tag/v0.3.19-lan-preview.3) · [Report a problem or request a feature](https://github.com/colombod/amplifier-unified-pocket-pet/issues)
+## Try it on your pet
+
+| What you want to do | Where to start |
+| --- | --- |
+| Update a configured Waveshare AMOLED 1.8 V2 | Open **Firmware** in desktop Chrome or Edge. Identify your pet, save its full backup, then choose **Flash firmware**. [Installer](https://colombod.github.io/amplifier-unified-pocket-pet/#firmware) |
+| Change Wi-Fi, a gateway token or wake settings from a laptop | Open **Settings → Phone setup** on the pet, then **Find a pet** in the web app. [USB settings](https://colombod.github.io/amplifier-unified-pocket-pet/#usb) |
+| Configure from a phone | Scan the Wi-Fi QR code on the pet, join its setup network and open **192.168.4.1**. [Phone instructions](https://colombod.github.io/amplifier-unified-pocket-pet/) |
+| Set up a factory board or a new gateway | Follow the [first-install and gateway guide](docs/team-prototype.md#start-here). |
+
+The browser updater accepts recognized 0.3.21, 0.3.22 and 0.3.23 images on a provisioned V2. The 0.3.24 preview has passed host tests with simulated USB and flash. Physical browser installation and post-boot behavior on this version still need confirmation. [Step-by-step guide](web-setup/README.md)
 
 ## How it works
 
@@ -19,13 +25,9 @@ project, not an official or endorsed Amplifier Unified product.
 
 The LAN preview is usable with **one selected chat and one request at a time**. Wait for the spoken answer before asking another question. Follow-ups are not queued; during a slow request the pet may speak once while sending and once while waiting for the reply. **Mic Off** ends the audio, not work Unified already accepted. There is no background playback, remote mic reopening, off-home device access, or on-device workspace switching in this release.
 
-## Wake preview
+## Hands-free voice
 
-The 0.3.23 source adds a speaker-trained wake phrase and a silent gateway inbox for the currently bound chat. The pet displays late replies and explicit gateway questions while media is closed. See [Wake phrase and silent gateway messages](docs/wake-and-attention.md) for enrollment, gateway integration and qualification.
-
-## Phone and USB setup
-
-Open [Pocket Pet setup](https://colombod.github.io/amplifier-unified-pocket-pet/) for the phone setup guide, paired USB settings and a backup-first USB firmware updater. Desktop Chrome or Edge and a USB data cable are required for the browser USB features. The updater accepts the known 0.3.21-amplifier application on a provisioned Waveshare AMOLED 1.8 V2. The 0.3.22-setup-preview firmware adds paired USB settings. Phone setup works with either version.
+Teach the pet a phrase three times in **Settings → Wake phrase**. With the matching gateway, the pet can show late replies and new questions after network audio closes. [Wake phrase and silent gateway messages](docs/wake-and-attention.md)
 
 ## Install, deploy, and configure
 
@@ -33,10 +35,10 @@ Open [Pocket Pet setup](https://colombod.github.io/amplifier-unified-pocket-pet/
 
 | Step | What to do |
 | --- | --- |
-| **1. Get the release** | Download [the LAN preview](https://github.com/colombod/amplifier-unified-pocket-pet/releases/tag/v0.3.19-lan-preview.3). Use the same tagged source for the gateway and firmware. This is a source release, not a pre-flashed kit. |
+| **1. Get the release** | Use the [0.3.24 preview](https://github.com/colombod/amplifier-unified-pocket-pet/releases/tag/v0.3.24-setup-preview) for the matching gateway source and browser installer. |
 | **2. Deploy the gateway** | [Set up the Linux service](bridge/deploy/README.md), [pair it with stock Unified](docs/team-prototype.md#2-prepare-unified-and-the-gateway), and select a chat. Verify the [TLS LAN listener](bridge/deploy/README.md#check-the-current-start) before making a paid call. |
-| **3. Install the firmware** | [Build Pocket Pet firmware](docs/team-prototype.md#1-obtain-a-matched-build-and-preserve-the-board). Then follow [first install on a new board](docs/team-prototype.md#first-install-on-a-new-board). If your pet already has Wi-Fi, gateway pairing, or calibration saved, skip the first-install steps and read the [settings-preserving update guidance](docs/team-prototype.md#update-a-pet-thats-already-set-up). |
-| **4. Configure the pet** | In **Settings → Phone setup**, scan the QR code. The [firmware user manual](docs/firmware-manual.md#set-up-from-your-phone) walks through the phone screens and shows where to find each value. Your Unified and OpenAI credentials stay on the host. |
+| **3. Install the firmware** | Use the [browser installer](https://colombod.github.io/amplifier-unified-pocket-pet/#firmware) on a recognized, configured pet. For a factory board use the [first-install instructions](docs/team-prototype.md#first-install-on-a-new-board). |
+| **4. Configure the pet** | Open **Settings → Phone setup** and use the QR code or the [USB settings page](https://colombod.github.io/amplifier-unified-pocket-pet/#usb). The [firmware manual](docs/firmware-manual.md) explains the gateway fields. |
 | **5. Hear a reply** | Tap the mic, wait for **Listening**, and ask: **“Ask Unified what this chat is called.”** Wait for **Accepted** and the spoken answer, then check that the request landed once in the selected chat. See the [first-call checklist](docs/team-prototype.md#first-spoken-check) if it doesn’t. |
 
 **Privacy and cost:** During a call, OpenAI processes microphone audio and the reply text used for speech. Voice and Unified model usage can incur charges. Check the actual chat for consequential details: spoken output is not guaranteed to be verbatim.

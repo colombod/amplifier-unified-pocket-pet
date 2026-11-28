@@ -3,7 +3,7 @@ import { chooseDevice, readIdentity } from "./device-picker.js";
 import { openUpdater, prepareUpdate, writeUpdate } from "./flash.js";
 const $ = id => document.getElementById(id);
 const tabs = [...document.querySelectorAll("nav button")];
-let settings, updater, plan, busy = false, view = "phone";
+let settings, updater, plan, busy = false, view = ({"#firmware":"update", "#usb":"usb"})[location.hash] || "phone";
 const usbAvailable = !!navigator.serial && window.isSecureContext;
 let confirmed = false, installStep = 0, joinWatch, pollTimer, latestStatus;
 function render() {
@@ -35,7 +35,7 @@ function render() {
   $("restart").textContent = plan?.used ? "Disconnect without restarting" : "Restart and disconnect";
   $("restart").hidden = !updater; $("restart").disabled = busy;
 }
-for (const tab of tabs) tab.onclick = () => { view = tab.dataset.view; render(); };
+for (const tab of tabs) tab.onclick = () => { view = tab.dataset.view; history.replaceState(null,"",view === "update" ? "#firmware" : "#"+view); render(); };
 $("v2").onchange = render;
 async function action(status, fn) {
   if (busy) return;

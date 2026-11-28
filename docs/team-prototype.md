@@ -1,33 +1,13 @@
 # Pocket assistant: teammate LAN preview setup
 
-The current source uses the **Amplifier Assistant** name and the owner-supplied
-Amplifier mascot. The published `v0.3.19-lan-preview.3` still has its original
-artwork/name. Illustrations below describe the current source, not a new
-installed or physically qualified release.
-
-The integrated source candidate is firmware `0.3.21-amplifier`: the new artwork
-and name retain the maintained power controls and microphone transport fix.
-Building it is not installing it or physically qualifying its voice/power behavior.
-The [firmware user manual](firmware-manual.md) describes its current controls.
-
-**What you'll get:** talk to one selected Amplifier Unified chat from the pet on
-the same LAN as its gateway. Wait for each answer before speaking again. The
-pet shows **Accepted** when Unified accepts the request. The gateway may speak
-once while sending a slow request and once while waiting for its reply. It
-doesn't repeat the same update. Nothing you say during the wait is queued. **Mic Off** ends
-audio, not accepted work; there is no background playback or automatic mic reopening.
-This source preview requires a local firmware build and is not yet a proven
-turnkey install on a second person's hardware.
+For a pet already running Pocket firmware, start with the [browser installer](https://colombod.github.io/amplifier-unified-pocket-pet/#firmware) and [0.3.24 setup guide](../web-setup/README.md). This longer guide covers factory boards, source builds, and pairing a Linux gateway to a Unified chat. Keep the firmware and gateway on the same release for wake phrases and silent replies.
 
 ## Start here
 
 1. **Get the correct board.** Order the **Waveshare ESP32-S3-Touch-AMOLED-1.8 V2**
    (CO5300/CST820, 16 MB flash, 8 MB PSRAM, ES8311 audio), not the LCD-1.83 or the
    earlier AMOLED revision. Use a USB-C data cable.
-2. **Get one release.** Use the same tag for the gateway, firmware source, and
-   release notes. The current published [LAN preview (`v0.3.19-lan-preview.3`)](https://github.com/colombod/amplifier-unified-pocket-pet/releases/tag/v0.3.19-lan-preview.3)
-   is source-only; it does not include a firmware installer. Check the
-   [host, account, Wi-Fi and TLS requirements](#what-to-get) before you write anything.
+2. **Get one release.** The [0.3.24 preview](https://github.com/colombod/amplifier-unified-pocket-pet/releases/tag/v0.3.24-setup-preview) provides a prebuilt application for configured pets and matched gateway source. Check the [host, account, Wi-Fi and TLS requirements](#what-to-get) before starting a new gateway.
 3. **Prepare your gateway.** Use [the Linux service guide](../bridge/deploy/README.md)
    for its Python environment, then [pair and bind](#2-prepare-unified-and-the-gateway)
    it to your own dedicated Unified chat. Start and verify the gateway using
@@ -121,10 +101,7 @@ reconnect behavior.**
 
 ## 1. Obtain a matched build and preserve the board
 
-For this source preview, use the gateway and build Pocket Pet firmware from the
-same tagged release source. The build produces `unified_pet.bin` and a flash manifest.
-There is no prebuilt download yet. See the separate instructions below for a
-first install or an update that preserves existing settings.
+For an existing supported V2, the [browser installer](https://colombod.github.io/amplifier-unified-pocket-pet/#firmware) uses the pinned release application and verifies a full backup before the update. For a factory board, build from the release tag below and use the first-install procedure. The web archive contains the application only.
 
 The build requires a reachable Docker daemon (`docker info`) and a locally
 cached ESP-IDF 5.5.4 image with Pillow 11.3.0. Its explicit `--offline-cache` mode also requires

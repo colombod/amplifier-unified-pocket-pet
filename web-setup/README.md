@@ -1,12 +1,42 @@
-# Browser setup preview
+# Set up your Pocket Pet · preview 0.3.24
 
-Phone setup starts at **Settings → Phone setup** on the pet. Scan its Wi-Fi QR code and open **192.168.4.1** on the joined phone. On a computer, use **USB settings → Find a pet**. The browser reads the public board/version and setup-network name from compatible pets previously authorized in this browser. Use **Choose a USB port** to grant access to a new pet. Match the name on its screen, then enter its displayed setup password. Older builds use the unplug/reconnect cable check, which rejects unrelated port changes.
+[**Open the USB installer**](https://colombod.github.io/amplifier-unified-pocket-pet/#firmware) · [**Configure over USB**](https://colombod.github.io/amplifier-unified-pocket-pet/#usb) · [**Release files**](https://github.com/colombod/amplifier-unified-pocket-pet/releases/tag/v0.3.24-setup-preview)
 
-The phone and USB pages use the same gateway, Unified peer, Tailscale key and wake controls. Version 0.3.24 adds USB network scanning and reuses a saved Wi-Fi password only for the same SSID. Existing OpenAI keys, pet gateway tokens and Tailscale keys can be kept by leaving those inputs blank. Saving peer or gateway settings leaves the gateway's bound Unified chat in place. The gateway operator performs native Unified pairing and project/chat binding on the host.
+Use a Waveshare ESP32-S3-Touch-AMOLED-1.8 **V2**, a USB data cable, and desktop Chrome or Edge. The web app updates a configured pet with a recognized image. For a board running its factory demo, use the [first-install guide](../docs/team-prototype.md#first-install-on-a-new-board).
 
-The USB page reports Wi-Fi settings saved after a later device status confirms connection to the selected SSID and a newer save generation. A disconnected save can have an unknown outcome. Reconnect and check status before repeating it.
+| Installed firmware | Where to start |
+| --- | --- |
+| 0.3.21 Amplifier | Choose **Firmware** to get USB settings. Phone setup is already available. |
+| 0.3.22 setup preview or the pinned 0.3.23 wake preview | USB settings are available. Update for named device discovery and nearby Wi-Fi scanning over USB. |
+| 0.3.24 setup preview | Choose **USB settings** or scan the QR code on the pet. |
 
-The Firmware tab resets the selected port into the Espressif loader. It requires a matching 16 MB ESP32-S3, recognized application digest, matching partition table and compatible chip revision. Store the full backup in a new private local file. The site verifies the saved file, asks for a separate Flash action, checks the entire flash again and writes only the candidate app at 0x10000. It verifies the new image and the untouched regions before restarting. Keep a failed update connected or disconnect without rebooting. The [project updater](../apps/unified-pet/scripts/update_app.py) describes the supported layout. The backup contains credentials and belongs outside Git.
+## Install on a configured pet
+
+1. **Identify the board.** Finish any voice session, close other serial tools, and open the installer. Confirm the V2 model and choose **Connect for update**. This restarts the selected pet. For older firmware, follow the unplug/reconnect prompts, leaving other boards connected.
+2. **Save the backup.** Choose **Save full backup** and create a new private file. Keep the cable connected while the browser reads all 16 MB and checks the saved file. The backup includes credentials.
+3. **Install.** Once the installer confirms the backup and shows the installed version, choose **Flash firmware**. It writes the application, reads it back and checks the flash outside the update area.
+4. **Check the restart.** Wait for the verified restart message. On the pet, open **Settings → Phone setup** and check for **0.3.24-setup-preview**. Keep the backup.
+
+![Browser installer showing the V2 board selection and separate backup and flash actions](installer-preview.png)
+
+## Change settings
+
+| From your phone | From your computer |
+| --- | --- |
+| Open **Settings → Phone setup** on the pet. Scan the Wi-Fi QR code, stay on that network, and open **192.168.4.1**. | Open **Settings → Phone setup** on the pet. In the web app choose **USB settings → Find a pet**. Match the displayed setup network name, then enter the password from that pet’s screen and choose **Use this pet**. |
+
+Choose a nearby 2.4 GHz network or enter its name. On 0.3.24 a blank Wi-Fi password keeps the saved password for that same network. Wait for the pet to confirm it connected and saved. You can save a gateway address, pet token, Unified peer or Tailscale key independently. Leave saved tokens blank to keep them. The pet token comes from your gateway operator. Saving a Tailscale key does not start enrollment. [Gateway setup and chat selection](../docs/team-prototype.md#2-prepare-unified-and-the-gateway)
+
+For hands-free voice, teach your phrase on the pet and enable it after enrollment. Late replies and new questions use the gateway from this release. [Wake phrase instructions](../docs/wake-and-attention.md)
+
+## If a step stops
+
+| What you see | What to do |
+| --- | --- |
+| No port or several similar ports | Use a data cable and **Choose a USB port**. Follow the cable check for older builds. Leave the other devices connected. |
+| The installer refuses the board, partition layout or installed image | Check the V2 model and original firmware. Keep the current installation intact. |
+| A settings save loses its acknowledgement | Reconnect and refresh status before deciding whether to repeat the save. |
+| Flash verification fails or power is interrupted during a write | Keep the backup. If still powered, leave the pet powered and stop the update. Record the installer message and review the [recovery guidance](../docs/team-prototype.md#update-a-pet-thats-already-set-up) before rebooting or writing again. |
 
 ## Build and verify
 
