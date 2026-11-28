@@ -7,7 +7,7 @@
 #include "cJSON.h"
 
 typedef struct { cJSON *value; int code; const char *error; } setup_reply_t;
-typedef struct { bool setup, setup_paused; char ap_password[17]; } network_status_t;
+typedef struct { bool setup, setup_paused; char ap_password[17],ap_ssid[32]; } network_status_t;
 static network_status_t status={.setup=true,.ap_password="fixture-code"};
 static bool permit=true,setup_activity_seen;
 static int leases,saves,setup_activity_at;
@@ -18,6 +18,9 @@ static void network_snapshot(network_status_t *out) {*out=status;}
 #define xSemaphoreGive(lock) ((void)0)
 static int now_ms(void) {return 10;}
 static cJSON *setup_status(bool phone) {assert(!phone);return cJSON_CreateObject();}
+static cJSON *usb_identity(const char *name) {(void)name;return cJSON_CreateString("public identity");}
+static unsigned scans;
+static void scan_networks(setup_reply_t *out) {scans++;out->value=cJSON_CreateArray();}
 static void submit_settings(setup_reply_t *out,cJSON *json) {
     if(!json)out->error="Invalid JSON";
     else {assert(cJSON_IsString(cJSON_GetObjectItem(json,"password")));saves++;out->value=cJSON_CreateObject();}
@@ -33,7 +36,12 @@ static void run(const char *input,const char *expected,int expected_saves) {
 }
 int main(void) {
     const char *save="1234abcd fixture-code save {\"password\":\"private-value\"}";
+    status.setup=false;run("1234abcd - identify","public identity",0);status.setup=true;
+    run("1234abcd - status"," ERR ",0);
     run("1234abcd fixture-code status","1234abcd OK {}",0);
+    run("1234abcd wrong-code networks"," ERR ",0);assert(scans==0);
+    run("1234abcd fixture-code networks extra"," ERR ",0);assert(scans==0);
+    run("1234abcd fixture-code networks"," OK []",0);assert(scans==1);
     run("1234abcd wrong-code save {}","1234abcd ERR ",0);
     status.setup_paused=true;run(save," ERR ",0);status.setup_paused=false;
     status.setup=false;run(save," ERR ",0);status.setup=true;

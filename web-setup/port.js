@@ -5,6 +5,7 @@ export class SettingsPort {
   constructor(port) { this.port = port; }
   async open() {
     await this.port.open({baudRate:115200,bufferSize:8192});
+    this.opened = true;
     this.reader = this.port.readable.getReader();
     this.writer = this.port.writable.getWriter();
     this.reading = this.receive();
@@ -36,7 +37,7 @@ export class SettingsPort {
   }
   async request(password, op, data) {
     if (this.ended || this.pending) throw new Error("USB unavailable or another request is in progress.");
-    if (!/^[!-~]{8,16}$/.test(password)) throw new Error("Enter the password shown on the pet.");
+    if (!(op === "identify" && password === "-") && !/^[!-~]{8,16}$/.test(password)) throw new Error("Enter the password shown on the pet.");
     const id = crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, "0");
     const json = data === undefined ? "" : JSON.stringify(data).replace(/[^\x20-\x7e]/g,
       c => "\\u" + c.charCodeAt(0).toString(16).padStart(4,"0"));
@@ -44,7 +45,7 @@ export class SettingsPort {
     let timer;
     const reply = new Promise((resolve,reject) => {
       this.pending = {id,resolve,reject};
-      timer = setTimeout(() => reject(new Error("No setup reply. Check the firmware version and setup screen. Check status before retrying a save.")),6500);
+      timer = setTimeout(() => reject(new Error("No setup reply. Check the firmware version and setup screen. Check status before retrying a save.")),op === "identify" ? 1400 : op === "networks" ? 15000 : 6500);
     });
     const bytes = encoder.encode("\nPS1 " + id + " " + password + " " + op + (json ? " " + json : "") + "\n");
     try {
@@ -56,6 +57,7 @@ export class SettingsPort {
     await this.reader?.cancel().catch(() => {});
     await this.reading;
     this.writer?.releaseLock();
-    await this.port.close().catch(() => {});
+    if (this.opened) await this.port.close().catch(() => {});
+    this.opened = false;
   }
 }

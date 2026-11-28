@@ -7,7 +7,8 @@ const APP = 0x10000, SIZE = 0x1000000, CAP = 0xe00000;
 const tableDigest = "5a349f86ef3dc2e5421cfc191e2f70030b67eff9eb81fad7b1d0219e57657302";
 const releasedDigests = new Set([
   "337b6ff93d67527f675f0d2ac1e88b7f3660e819ad30ca3dcbfcc94bde9ff4a4",
-  "788ebaa69e73f0f9a837663d982aef9649ff1efa12262641e0d620088d8d91b0"
+  "788ebaa69e73f0f9a837663d982aef9649ff1efa12262641e0d620088d8d91b0",
+  "e8aacfd4dabdbbcc4f78f95a3593cca1207e76f829d0f8133028eea534e01168"
 ]);
 const checksum = bytes => bytesToHex(md5(bytes));
 export const sha = async bytes => bytesToHex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
@@ -84,7 +85,7 @@ export async function prepareUpdate(device, handle, progress) {
       original: checksum(backup), mac: device.mac, current: installed.digest === manifest.sha256 };
   } finally { backup.fill(0); }
 }
-export async function writeUpdate(device, plan, progress) {
+export async function writeUpdate(device, plan, progress, onVerify = () => {}) {
   const { loader } = device;
   requireCheck(!plan.used && !plan.current && await loader.chip.readMac(loader) === plan.mac, "Reconnect and make a fresh backup.");
   plan.used = true;
@@ -94,6 +95,7 @@ export async function writeUpdate(device, plan, progress) {
   await loader.writeFlash({ fileArray: [{ address: APP, data: plan.candidate }], flashSize:"keep",
     flashMode:"keep", flashFreq:"keep", eraseAll:false, compress:true,
     reportProgress: (_index, done, total) => progress(done / total) });
+  onVerify();
   requireCheck(await sha(await readChecked(loader, APP, plan.candidate.length, progress)) === manifest.sha256 &&
     await flashHash(0, APP) === plan.before && await flashHash(plan.end, SIZE - plan.end) === plan.after,
     "Verification failed. Keep your backup and use the project recovery instructions.");

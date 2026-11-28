@@ -25,6 +25,19 @@ static inline esp_err_t pet_store_get_str(pet_store_t *s,const char *key,char *o
     if(err!=ESP_OK && out)memset(out,0,capacity);
     return err;
 }
+/* Reuse a password only with its exact SSID and from the same namespace. */
+static inline esp_err_t pet_store_keep_wifi_password(pet_store_t *s,const char *ssid,char *password,size_t capacity) {
+    char saved[33]={0};
+    size_t size=sizeof(saved);
+    nvs_handle_t h=s->own;
+    esp_err_t err=nvs_get_str(h,"ssid",saved,&size);
+    if(err==ESP_ERR_NVS_NOT_FOUND && s->legacy_ready) {
+        h=s->legacy;size=sizeof(saved);err=nvs_get_str(h,"ssid",saved,&size);
+    }
+    if(err==ESP_ERR_NVS_NOT_FOUND)return ESP_OK;
+    if(err!=ESP_OK || strcmp(ssid,saved))return err;
+    return nvs_get_str(h,"password",password,&capacity);
+}
 static inline esp_err_t pet_store_get_volume(pet_store_t *s,uint8_t *out) {
     esp_err_t err=nvs_get_u8(s->own,"volume",out);
     if(err==ESP_ERR_NVS_NOT_FOUND&&s->legacy_ready)err=nvs_get_u8(s->legacy,"volume",out);

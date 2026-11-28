@@ -8,7 +8,14 @@ const manifest = JSON.parse(await readFile("firmware.json"));
 if (createHash("sha256").update(image).digest("hex") !== manifest.sha256) throw Error("Build does not match the pinned preview artifact");
 await mkdir("dist",{recursive:true});
 await build({entryPoints:["app.js"],outfile:"dist/app.js",bundle:true,format:"esm",target:"chrome110",minify:true});
-for (const file of ["index.html","style.css","pet.png"]) await copyFile(file,"dist/"+file);
+// Ship the same advanced controls that the firmware serves on the phone.
+const portal = await readFile("../apps/unified-pet/main/setup.html","utf8");
+const controls = portal.split("<script>",1)[0].match(/<details(?: open)?>[\s\S]*?<\/details>/g);
+if (!controls || !["bridge-setup","wake-switch","unified-setup","tailscale-setup"].every(id => controls.some(group => group.includes(`id="${id}"`))))
+  throw new Error("Missing phone setup controls");
+const shell = await readFile("index.html","utf8");
+await writeFile("dist/index.html", shell.replace("<!-- phone settings -->", () => controls.join("\n")));
+for (const file of ["style.css","pet.png"]) await copyFile(file,"dist/"+file);
 await writeFile("dist/firmware.bin",image);
 const licenses = ["../LICENSE","firmware-notices.txt","node_modules/esptool-js/LICENSE","node_modules/@noble/hashes/LICENSE",
   "node_modules/pako/LICENSE","node_modules/atob-lite/LICENSE.md"];

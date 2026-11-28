@@ -209,6 +209,7 @@ static cJSON *setup_status(bool phone) {
     network_status_t s; network_snapshot(&s);
     cJSON *o=cJSON_CreateObject();
     cJSON_AddStringToObject(o,"firmware_version",esp_app_get_description()->version);
+    cJSON_AddBoolToObject(o,"wifi_scan_supported",true);
     cJSON_AddBoolToObject(o,"wake_trained",wake_trained());
     cJSON_AddBoolToObject(o,"wake_enabled",wake_enabled());
     cJSON_AddBoolToObject(o,"connected",s.connected);
@@ -219,6 +220,10 @@ static cJSON *setup_status(bool phone) {
     cJSON_AddNumberToObject(o,"configure_generation",s.configure_generation);
     cJSON_AddNumberToObject(o,"rssi",s.rssi);
     cJSON_AddStringToObject(o,"ssid",s.ssid);
+    char saved_ssid[33]={0};
+    size_t capacity=sizeof(saved_ssid);
+    if(pet_store_get_str(&storage,"ssid",saved_ssid,&capacity)==ESP_OK)
+        cJSON_AddStringToObject(o,"saved_ssid",saved_ssid);
     cJSON_AddStringToObject(o,"message",s.message);
     if(phone)cJSON_AddStringToObject(o,"token",token);
     setup_unified_target_t target;
@@ -245,15 +250,28 @@ static esp_err_t status_get(httpd_req_t *req) {
     if(!ap_request(req))return ESP_OK;
     return json_reply(req,setup_status(true));
 }
-static esp_err_t scan_get(httpd_req_t *req) {
-    if(!ap_request(req)) return ESP_OK;
+/* HTTP and paired USB share validation, persistence and acknowledgement semantics. */
+typedef struct {
+    cJSON *value;
+    httpd_err_code_t code;
+    const char *error;
+} setup_reply_t;
+static atomic_flag setup_writer=ATOMIC_FLAG_INIT;
+static esp_err_t setup_error(setup_reply_t *out,httpd_err_code_t code,const char *message) {
+    out->code=code;out->error=message;return ESP_FAIL;
+}
+static esp_err_t setup_result(setup_reply_t *out,cJSON *value) {
+    if(!value)return setup_error(out,HTTPD_500_INTERNAL_SERVER_ERROR,"Out of memory");
+    out->value=value;return ESP_OK;
+}
+static esp_err_t scan_networks(setup_reply_t *out) {
     network_status_t s; network_snapshot(&s);
-    if(s.joining) return httpd_resp_send_err(req,HTTPD_400_BAD_REQUEST,"Connection in progress");
+    if(s.joining) return setup_error(out,HTTPD_400_BAD_REQUEST,"Connection in progress");
     wifi_scan_config_t scan={.show_hidden=false};
     if(esp_wifi_scan_start(&scan,true)!=ESP_OK)
-        return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Try scanning again");
+        return setup_error(out,HTTPD_500_INTERNAL_SERVER_ERROR,"Try scanning again");
     uint16_t n=20; wifi_ap_record_t *records=calloc(n,sizeof(*records));
-    if(!records) { esp_wifi_clear_ap_list(); return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Out of memory"); }
+    if(!records) { esp_wifi_clear_ap_list(); return setup_error(out,HTTPD_500_INTERNAL_SERVER_ERROR,"Out of memory"); }
     esp_err_t err=esp_wifi_scan_get_ap_records(&n,records);
     cJSON *list=cJSON_CreateArray();
     for(int i=0; err==ESP_OK && i<n; ++i) {
@@ -268,21 +286,19 @@ static esp_err_t scan_get(httpd_req_t *req) {
         cJSON_AddBoolToObject(o,"enterprise",records[i].authmode==WIFI_AUTH_WPA2_ENTERPRISE);
         cJSON_AddItemToArray(list,o);
     }
-    free(records); return json_reply(req,list);
+    free(records);
+    if(err!=ESP_OK) {
+        cJSON_Delete(list);
+        return setup_error(out,HTTPD_500_INTERNAL_SERVER_ERROR,"Try scanning again");
+    }
+    return setup_result(out,list);
 }
-/* HTTP and paired USB share validation, persistence and acknowledgement semantics. */
-typedef struct {
-    cJSON *value;
-    httpd_err_code_t code;
-    const char *error;
-} setup_reply_t;
-static atomic_flag setup_writer=ATOMIC_FLAG_INIT;
-static esp_err_t setup_error(setup_reply_t *out,httpd_err_code_t code,const char *message) {
-    out->code=code;out->error=message;return ESP_FAIL;
-}
-static esp_err_t setup_result(setup_reply_t *out,cJSON *value) {
-    if(!value)return setup_error(out,HTTPD_500_INTERNAL_SERVER_ERROR,"Out of memory");
-    out->value=value;return ESP_OK;
+static esp_err_t scan_get(httpd_req_t *req) {
+    if(!ap_request(req))return ESP_OK;
+    setup_reply_t out={0};
+    scan_networks(&out);
+    if(out.error)return httpd_resp_send_err(req,out.code,out.error);
+    return json_reply(req,out.value);
 }
 static esp_err_t apply_settings(setup_reply_t *reply_out,cJSON *json) {
     if(!json)return setup_error(reply_out,HTTPD_400_BAD_REQUEST,"Invalid setup JSON");
@@ -357,6 +373,10 @@ static esp_err_t apply_settings(setup_reply_t *reply_out,cJSON *json) {
     strlcpy(cmd.ssid,ssid->valuestring,sizeof(cmd.ssid)); strlcpy(cmd.password,pass->valuestring,sizeof(cmd.password)); strlcpy(cmd.key,key->valuestring,sizeof(cmd.key));
     /* Wipe the parsed secret strings before returning their allocations. */
     memset(pass->valuestring,0,strlen(pass->valuestring)); memset(key->valuestring,0,strlen(key->valuestring)); cJSON_Delete(json);
+    if(!cmd.password[0] && pet_store_keep_wifi_password(&storage,cmd.ssid,cmd.password,sizeof(cmd.password))!=ESP_OK) {
+        memset(&cmd,0,sizeof(cmd));
+        return setup_error(reply_out,HTTPD_500_INTERNAL_SERVER_ERROR,"Could not read saved Wi-Fi settings");
+    }
     xSemaphoreTake(state_lock,portMAX_DELAY);state.joining=true;state.settings_saved=false;state.configure_generation++;xSemaphoreGive(state_lock);
     message("Settings received. Connecting to Wi-Fi...");
     ESP_LOGI("pet_net","Configuration request accepted");
@@ -388,6 +408,18 @@ static esp_err_t configure(httpd_req_t *req) {
     if(out.error)return httpd_resp_send_err(req,out.code,out.error);
     return json_reply(req,out.value);
 }
+static cJSON *usb_identity(const char *setup_name) {
+    uint8_t mac[6];
+    if(esp_efuse_mac_get_default(mac)!=ESP_OK)return NULL;
+    char address[18];
+    snprintf(address,sizeof(address),"%02x:%02x:%02x:%02x:%02x:%02x",mac[0],mac[1],mac[2],mac[3],mac[4],mac[5]);
+    cJSON *o=cJSON_CreateObject();
+    cJSON_AddStringToObject(o,"board","pocket-pet-amoled-1.8-v2");
+    cJSON_AddStringToObject(o,"setup_name",setup_name);
+    cJSON_AddStringToObject(o,"mac",address);
+    cJSON_AddStringToObject(o,"firmware_version",esp_app_get_description()->version);
+    return o;
+}
 void network_usb_setup(char *frame,void (*send)(const char *,size_t)) {
     /* PS1 <8 hex digits> <displayed AP password> <status|save> [JSON] */
     char *id=strsep(&frame," ");
@@ -397,13 +429,16 @@ void network_usb_setup(char *frame,void (*send)(const char *,size_t)) {
     bool active=network_activity_begin();
     network_status_t s;
     network_snapshot(&s);
-    if(!active||!s.setup||s.setup_paused||!password||!s.ap_password[0]||strcmp(password,s.ap_password)) {
+    if(active&&op&&!strcmp(op,"identify")&&!frame&&password&&!strcmp(password,"-")) {
+        out.value=usb_identity(s.ap_ssid);
+    } else if(!active||!s.setup||s.setup_paused||!password||!s.ap_password[0]||strcmp(password,s.ap_password)) {
         out.error="Open Phone setup on the pet and enter its displayed password";
     } else {
         xSemaphoreTake(state_lock,portMAX_DELAY);
         setup_activity_seen=true;setup_activity_at=now_ms();
         xSemaphoreGive(state_lock);
         if(op&&!strcmp(op,"status")&&!frame)out.value=setup_status(false);
+        else if(op&&!strcmp(op,"networks")&&!frame)scan_networks(&out);
         else if(op&&!strcmp(op,"save")&&frame&&strlen(frame)<=1600)
             submit_settings(&out,setup_parse_json(frame,strlen(frame)));
         else out.error="Invalid setup command";
