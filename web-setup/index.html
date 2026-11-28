@@ -22,14 +22,16 @@
 <!-- phone settings -->
 <p class="hint">The pet uses the chat paired on its gateway. For a new gateway or a different project, follow <a href="https://github.com/colombod/amplifier-unified-pocket-pet/blob/v0.3.24-setup-preview/docs/team-prototype.md#2-prepare-unified-and-the-gateway" target="_blank" rel="noreferrer">Unified pairing and chat selection</a>.</p>
 <button id="refresh">Refresh connection status</button></fieldset></section>
-<section id="update" hidden><h2>Update firmware</h2>
+<section id="update" hidden><h2>Firmware installation paused</h2>
+<p>The preview stopped during a USB backup on a physical V2 pet. Phone setup and USB settings are available for supported firmware. Firmware installation will reopen after a full backup and restart pass on the device.</p>
+<fieldset disabled hidden>
 <ol class="steps" id="updateSteps" aria-label="Firmware progress"><li aria-current="step">Identify pet</li><li>Back up</li><li>Install</li><li>Verify</li></ol><p>Install <strong>0.3.24-setup-preview</strong> on a recognized 0.3.21, 0.3.22 or 0.3.23 pet. Use a USB data cable and desktop Chrome or Edge. Close any serial monitor using the port.</p>
 <p>Finish any voice session first. Connecting for an update restarts the pet. Save the 16 MB backup in a new private file on your computer. It contains device credentials.</p>
 <label class="check"><input type="checkbox" id="v2">I have the Waveshare AMOLED 1.8 V2 Pocket Pet.</label>
 <div class="actions"><button class="primary" id="identify">Connect for update</button><button id="backup" disabled>Save full backup</button><button id="flash" disabled>Flash firmware</button><button id="restart" hidden>Restart and disconnect</button></div>
 <progress id="progress" max="1" value="0" hidden aria-label="Firmware operation progress"></progress><p id="flashStatus" role="status">Select your board to begin.</p>
 <details><summary>What happens after flashing?</summary><p>The installer reads the application back and checks the surrounding flash against your backup. After the restart, open <strong>Settings → Phone setup</strong> and check for <strong>0.3.24-setup-preview</strong>. Then choose USB settings to pair.</p><p>If verification fails, keep the backup and leave the pet powered. See the <a href="https://github.com/colombod/amplifier-unified-pocket-pet/blob/pages/setup-preview/web-setup/README.md#if-a-step-stops">recovery guidance</a> before trying another write.</p></details>
-<p class="hint">Preview qualification covers simulated USB devices and flash. The first physical browser update on this version is still to be verified.</p></section>
+<p class="hint">Preview qualification covers simulated USB devices and flash. The first physical browser update on this version is still to be verified.</p></fieldset></section>
 </main>
 <dialog id="deviceChooser" aria-labelledby="chooseTitle"><h2 id="chooseTitle">Choose your pet</h2>
 <p id="chooseMessage" role="status"></p><div id="foundPets" class="actions"></div>
