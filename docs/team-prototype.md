@@ -81,7 +81,7 @@ without arranging the window with its owner.
 - A USB-C data cable, a flashing computer and a phone with a browser.
 - A 2.4 GHz personal Wi-Fi network and a Linux host running the user's own
   Amplifier Unified server. The demonstrated voice path uses the same LAN; away
-  access over Tailscale is still a product goal, not a qualified setup.
+  access is unavailable on this prototype.
 - An OpenAI API key with access to `gpt-live-1` and billing enabled for the
   gateway. Unified itself needs its normal model configuration. The gateway's
   default voice is `marin`; do not assume another model is protocol-compatible.
@@ -212,7 +212,6 @@ python3 -B apps/unified-pet/tests/artwork_test.py
 python3 -B apps/unified-pet/tests/ui_contract_test.py
 node apps/unified-pet/tests/setup_page_test.mjs
 node apps/unified-pet/tests/setup_bridge_page_test.mjs
-node apps/unified-pet/tests/setup_unified_page_test.mjs
 ```
 
 The generated file is
@@ -713,9 +712,8 @@ have not yet been tested.
    one of `POCKET_GATEWAY_PROVIDER_KEY_FILE` and `POCKET_GATEWAY_PROVIDER_KEY`). See
    `GatewayConfig` in `bridge/pet_bridge/gateway_state.py` and
    [service setup](../bridge/deploy/README.md). A complete clean-server config
-   and installation walkthrough still needs maintainer validation. An optional
-   source-level dual LAN/Tailnet listener is described in the service setup;
-   it requires a matched device implementation and is not yet physically verified.
+   and installation walkthrough still needs maintainer validation. Connect the device and gateway
+   to the same LAN. Away-from-home access is unavailable on this prototype.
 
 For the pet-to-gateway connection, the device dials the configured LAN IPv4 but
 verifies the TLS certificate against a separately configured FQDN. The FQDN must
@@ -765,7 +763,7 @@ Scroll down past the Wi-Fi form to **Pocket Unified bridge** and check
 
 | Field | What to enter |
 | --- | --- |
-| **Gateway LAN IPv4** | The gateway host's LAN address that the pet can reach, not the phone's address or a Tailscale address. |
+| **Gateway LAN IPv4** | Enter the gateway computer’s private IPv4 address on the same LAN as the pet. |
 | **Gateway TLS port** | The port of that gateway's verified TLS LAN listener (`9443` if you used the guide's example unchanged). |
 | **Certificate FQDN** | The exact DNS name on the gateway TLS certificate, without `https://`, port, or path. |
 | **Pet token** | The raw 43-character token issued for this pet, not its SHA-256 digest, the Unified credential, or the OpenAI key. For an already configured pet, leave blank to retain the saved token unless intentionally replacing it. Leave **Clear the saved pet token** unchecked. |
@@ -787,9 +785,7 @@ reconnect to setup Wi-Fi and inspect the result before trying again.
 
 On the pet, verify **Connected** and **Host bridge configured** before the
 [first spoken check](#first-spoken-check). These labels do not prove that the
-first call will reach the gateway. Skip the historical **Tailscale** and
-**Unified peer** setup sections for this LAN preview; do not run the diagnostic
-Tailscale tunnel, which has a known shutdown race.
+first call will reach the gateway. The LAN gateway is the only supported device route.
 
 The setup page is HTTP inside the WPA2 setup network and uses a per-boot mutation
 control; it is not HTTPS provisioning. The pet token is stored in device NVS.
@@ -808,7 +804,6 @@ environment's Python executable as in the pairing steps above:
 PYTHONDONTWRITEBYTECODE=1 "$PET_PYTHON" -B -m unittest discover -s bridge/tests -t bridge -q
 node apps/unified-pet/tests/setup_page_test.mjs
 node apps/unified-pet/tests/setup_bridge_page_test.mjs
-node apps/unified-pet/tests/setup_unified_page_test.mjs
 PYTHONDONTWRITEBYTECODE=1 "$PET_PYTHON" -B apps/unified-pet/tests/ui_contract_test.py
 ```
 
@@ -830,10 +825,7 @@ host for the prepared prototype. For native firmware and shared TLS checks, run
 pinned ESP-IDF 5.5.4 environment with `PET_TLS_HOST_LIB` pointing to the
 appropriate real-host mbedTLS libraries; see `apps/unified-pet/AGENTS.md`.
 Those SDK checks and a target build must be tied to the exact release source and
-inputs. The historical isolation test requires its original private baseline;
-even its standalone `test_project_boundary` needs the generated `sdkconfig`
-from the build above. It is not a clean-clone acceptance test. A failed or unrun
-check is not a pass.
+inputs. Run `python3 apps/unified-pet/tests/isolation_test.py` after building to check the project boundary and scan the firmware image for retired device features.
 
 ## 4. Run and use the prototype
 
@@ -992,8 +984,7 @@ That call did not test the reconnect safeguard or setup on another host.
   the final device firmware.
 - A real waiting question answered in the correct chat, and new workspace,
   chat and requested work actually started by voice.
-- Real voice and context across Tailscale away from the home LAN, plus longer
-  reliability, security and multi-device checks.
+- Longer LAN reliability, security and multi-device checks.
 
 A passing build or a saved setup page is not evidence that these journeys work.
 See [PROJECT-BRIEF.md](../PROJECT-BRIEF.md) for the whole-product delivery plan.

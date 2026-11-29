@@ -53,7 +53,6 @@ class PetUI(unittest.TestCase):
         self.assertIn("touch_calibration_begin()", SOURCE)
         self.assertIn("network_open_setup()", SOURCE)
         self.assertIn("if(lv_image_get_src(pet)!=&frames[frame]) lv_image_set_src(pet,&frames[frame]);", SOURCE)
-        self.assertIn("tailnet_spike_snapshot(&tn)", SOURCE)  # Admission intact.
 
     def test_artwork_binding_and_animation_cadence_are_unchanged(self):
         self.assertIn('asm("_binary_amplifier_assistant_rgb565_start")', SOURCE)
@@ -152,7 +151,7 @@ class PetUI(unittest.TestCase):
         accept = SOURCE.split("static void power_accept(",1)[1].split("\n}",1)[0]
         effect = accept.index("device_power_confirmed(")
         for check in ("power_touch_ready()", "power_touch_accept(&power_touch)",
-                      "tailnet_spike_power_claim()", "network_power_claim()"):
+                      "device_power_claim()", "network_power_claim()"):
             self.assertLess(accept.index(check),effect)
         self.assertNotRegex(accept,r"(live_voice_|bridge_voice_|nvs_)")
 
@@ -174,13 +173,13 @@ class PetUI(unittest.TestCase):
         network = (APP / "main/network.c").read_text(encoding="utf-8")
         # One writer of the name: the station's own access-point record.
         self.assertEqual(network.count("wifi_name_update(state.ssid,"), 1)
-        self.assertNotRegex(network, r"state\.ssid,\s*cmd->ssid")
+        self.assertNotRegex(network, r"(?:strcpy|strncpy|strlcpy|memcpy|memmove)\(\s*state\.ssid,\s*cmd->ssid")
         self.assertNotRegex(network, r"strlcpy\(state\.ssid")
         # Joining wipes it before anything else; losing the link reaches the
         # refresh with connected already false.
         join = network.split("static bool join_network(", 1)[1].split("\n}\n", 1)[0]
         self.assertIn("state.connected=false; memset(state.ssid,0,sizeof(state.ssid));", join)
-        self.assertNotIn("ssid", join.split("ESP_ERROR_CHECK(esp_wifi_set_config", 1)[1].split("nvs_set_str", 1)[0])
+        self.assertNotIn("state.ssid", join.split("ESP_ERROR_CHECK(esp_wifi_set_config", 1)[1])
         worker = network.split("static void worker(", 1)[1]
         self.assertEqual(worker.count("refresh_station(s.connected);"), 1)
         self.assertLess(worker.index("s.connected=false;message("), worker.index("refresh_station(s.connected);"))

@@ -1,6 +1,6 @@
-# At-home firmware verification
+# Firmware verification
 
-This check covers the V2 LAN voice client in `apps/unified-pet`. The ESP32 owns touch, buttons, display, codec and Wi-Fi. The Linux gateway owns provider access and Unified integration. The tests use an isolated host and synthetic peripherals. They require no device, provider credentials or battery.
+These checks cover the V2 LAN voice client in `apps/unified-pet`. The ESP32 owns touch, buttons, display, codec and Wi-Fi. The Linux gateway owns provider access and Unified integration. The tests use an isolated host and synthetic peripherals. They require no device, provider credentials or battery.
 
 | Requirement | Evidence | Scope |
 | --- | --- | --- |
@@ -24,6 +24,7 @@ Local source based on `801fc67c34626976aba922b4f6afd845bc70e75e` built the norma
 * The quiet-backlog regression failed on the starting playback code and passed with the zero-peak test. The standalone stall harness now holds the sender until a real enqueue overflows. Both preserve their original teardown and accounting assertions.
 
 The attached unit was treated as V2 per the owner. No USB operation, battery test, live voice call or physical display measurement was part of this run. The historical isolation suite could not be qualified from the public checkout because its private reference artifacts were unavailable.
+
 
 ## Reproduce the proofs
 

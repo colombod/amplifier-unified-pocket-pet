@@ -48,7 +48,6 @@ These exist in the repository; listing them is not a claim that they pass.
 ```
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s bridge/tests -t bridge -v   # host bridge offline suite
 node tests/setup_page_test.mjs                                                      # root phone setup page
-node tests/setup_unified_page_test.mjs                                              # Unified target setup page
 sh tests/run_native.sh <output-dir>                                                 # root native suites, inside pinned SDK
 sh tests/run_shared.sh <output-dir>                                                 # shared TLS/touch components, inside pinned SDK
 sh scripts/build.sh --offline-cache                                                # Pocket Pet build, offline tools image and component cache

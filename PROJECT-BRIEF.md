@@ -23,8 +23,7 @@ starting a new chat in a new workspace as well as continuing existing work.
 installation and self-check tools; site secrets, deployment state, captures and
 flash backups do not. `bridge/tools/pet_link_test_host.py` is a provider-free
 listener, not the production gateway. Root `main/` is the earlier standalone
-experiment, **not** the firmware to flash for Unified. Keep device-side
-Tailscale as a distinct, unfinished transport for this same product.
+experiment, **not** the firmware to flash for Unified. This device supports local network access only.
 
 - **Pet:** documented Waveshare ESP32-S3-Touch-AMOLED-1.8 V2, CO5300/CST820,
   ES8311, 16 MiB flash / 8 MiB PSRAM, pinned IDF 5.5.4 and official BSP 2.0.3.
@@ -88,12 +87,7 @@ are not needed for this pet and must not trigger a room/runtime migration.
    Sustained loss or a blackout of seconds still ends the call and replaces it
    while the mic is on. Never free under a live callback or replay a prior
    uncertain send.
-2. Existing Tailscale evidence proves a bounded device TLS/HTTP exchange with
-   retained identity, not voice. The current spike excludes audio, and the
-   bridge validates RFC1918-only dial addresses. Its native socket path is not
-   automatically routed through TailTiny's user-space TCP/TLS path. Integrate
-   that path with audio/UI and test the real combined resource/throughput budget.
-   Removing an address check alone cannot deliver off-site operation.
+2. Keep the device and its gateway on the same LAN.
 3. Multi-work context, attention/answer authority and workspace/chat creation
    must join the voice path. Implement those on current supported interfaces;
    identify a real capability gap before changing host architecture.
@@ -259,44 +253,15 @@ real pet. Never replay an uncertain submission.
 | 1. LAN conversation and recovery | Complete the immediate recovery above with one named, reusable normal combination. Honest status must distinguish listening, not sent, accepted work and the actual answer. |
 | 2. Whole-Unified on LAN | Discover work, use the original chats in two workspaces, switch A → B → A by voice and keep context. Read real waiting questions and answer only the intended current one. Create a real workspace and a distinct chat there, then verify that the requested work starts. Use supported authority and never widen the device credential to bridge a missing capability. |
 | 3. Independent teammate setup | A second operator uses one clean checkout or approved package, a fresh board, their own host and phone: install, compatibility/trust check, pair, provider-free self-check, real interaction and safe update/rollback/removal. Repeatable maintainer tests are prerequisites, not acceptance. A teammate LAN pilot can ship only as LAN-only and only after its demonstrated scope and publication are approved. |
-| 4. Off-home use and final release | After LAN acceptance and the separate transport decision below, demonstrate real voice on another Wi-Fi with the home-LAN path unavailable, including reconnect, correct context and real work. Publish the reviewed combination only with authority. Record exact revisions, image hashes and evidence; exclude private history, credentials and captures. |
 
 One integration owner, one product checkout. Run only the check that can
-change the next decision. No repeated paid probes, new architecture, or
-off-home implementation while normal LAN use is unqualified. The audit's
+change the next decision. Limit qualification to the LAN experience on this prototype. The audit's
 historical cost telemetry was partial; it does not verify a current bill or
 support a ship date.
 
-### Off-home transport: preliminary scope for the post-LAN decision
+### Device connectivity decision
 
-The host already has an optional authenticated tailnet listener. The missing
-link is **inside the pet**: the voice call takes exclusive audio ownership and
-opens the LAN transport, while the diagnostic tunnel requires a different
-owner. A listener on the host, or accepting a tailnet IP in the settings form,
-does not join those paths.
-
-Reuse the recovered prototypes rather than rewriting or merging whole branches.
-`3638a72` adds streaming TLS over a borrowed socket; `8471e3c` adds the transport
-constructor and explicit route selection to the Build 11 code. Across the 19
-distinct device source trees at the reviewed local branch tips, that constructor
-had a definition but no production caller. `307e2e0` and `08e4a05` contain a
-tunnel worker-exit fix and its regression tests; `ba5575f` contains the packet
-self-loop guard. These are candidate changes to port and review, not evidence
-that the current firmware can run a voice call through Tailscale.
-
-| Work after LAN acceptance | Exit condition | Planning allowance |
-| --- | --- | --- |
-| Port the teardown and borrowed-socket pieces onto the accepted firmware. Keep LAN the default and preserve the provisioned identity and settings. | Stop or failed setup releases only resources whose workers have exited. A tailnet selection never silently falls back to LAN. | 1–2 engineer-days |
-| Connect the voice call to the tunnel. Reuse the same gateway protocol, certificate verification, send journal and reply correlation. | A device on a different Wi-Fi sustains both audio directions and a responsive screen. Measure direct and relayed paths where available: 24 kHz PCM16 needs 48 kB/s **each way**, about 64 kB/s after base64 before protocol overhead. Check actual memory headroom, lag and missing audio, not just bytes received. | 2–5 engineer-days |
-| Qualify the user journey and recovery on the normal build. | With the home-LAN route unavailable, hear the right answer and a follow-up, switch workspaces, interrupt the link and resume without a power cycle or duplicate work. Record which paths were actually exercised. | 2–3 engineer-days |
-
-**Preliminary total: 5–10 engineer-days for the transport increment, not a ship
-date.** This assumes a working LAN voice baseline, available off-home Wi-Fi, a
-qualified trust path and authorized hardware access. It excludes implementing
-the cross-workspace and new-work features themselves. If the joined tunnel,
-codec and UI cannot fit or sustain the measured rate, stop at that finding and
-re-estimate before changing the architecture. No tunnel, enrollment, install,
-or paid test is authorized by this estimate.
+The Waveshare ESP32-S3 Touch AMOLED 1.8 V2 prototype supports LAN use only. Connect the pet and its Amplifier gateway to the same local network. Away-from-home functionality is unavailable.
 
 ### Follow-up: investigate a more native gateway connection
 

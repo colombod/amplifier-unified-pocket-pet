@@ -21,11 +21,7 @@ repo = Path("../..").resolve()
 sdk = Path(os.environ["IDF_PATH"])
 lib = Path(os.environ["PET_TLS_HOST_LIB"])
 inputs = [
-    repo / "tests/tailnet_tls_test.py",
-    repo / "tests/tailnet_tls_host.c",
-    repo / "main/tailnet_tls.c",
-    repo / "components/pet_tls/pet_tls.c",
-    repo / "components/pet_tls/include/pet_tls.h",
+    Path("tests/cert_fixture.py"), Path("tests/verify_fixture_cert.c"),
     sdk / "components/mbedtls/mbedtls/include/mbedtls/build_info.h",
     sdk / "components/mbedtls/mbedtls/include/mbedtls/x509.h",
     lib / "libmbedtls.a", lib / "libmbedx509.a", lib / "libmbedcrypto.a",
@@ -39,18 +35,14 @@ helper = root / "host-tls"
 cmd = [
     "cc", "-Wall", "-Wextra", "-Werror", "-g", "-fsanitize=address,undefined",
     "-fno-omit-frame-pointer", "-fno-pie", "-no-pie",
-    "-I", str(repo / "tests/tls_host"), "-I", str(repo / "main"),
-    "-I", str(repo / "components/pet_tls/include"),
-    "-I", str(repo / "components/tailtiny/include"),
     "-I", str(sdk / "components/mbedtls/mbedtls/include"),
-    str(repo / "tests/tailnet_tls_host.c"), str(repo / "main/tailnet_tls.c"),
-    str(repo / "components/pet_tls/pet_tls.c"),
+    "tests/verify_fixture_cert.c",
     str(lib / "libmbedtls.a"), str(lib / "libmbedx509.a"),
     str(lib / "libmbedcrypto.a"), "-o", str(helper),
 ]
 subprocess.run(cmd, check=True)
 run = subprocess.run(
-    [sys.executable, str(repo / "tests/tailnet_tls_test.py"), str(helper), str(root / "fixtures")],
+    [sys.executable, "tests/cert_fixture.py", str(helper), str(root / "fixtures")],
     capture_output=True, text=True, check=True, timeout=120,
 )
 (root / "tls-output.txt").write_text(run.stdout)
@@ -58,10 +50,10 @@ observed = {}
 for line in run.stdout.splitlines():
     if " " in line:
         name, rest = line.split(" ", 1)
-        if name in ("valid-partial-401", "wrong-host", "untrusted", "expired"):
+        if name in ("valid", "wrong-host", "untrusted", "expired"):
             observed[name] = json.loads(rest)
-assert set(observed) == {"valid-partial-401", "wrong-host", "untrusted", "expired"}
-assert observed["valid-partial-401"]["verified"] and not observed["valid-partial-401"]["verify_flags"]
+assert set(observed) == {"valid", "wrong-host", "untrusted", "expired"}
+assert observed["valid"]["verified"] and not observed["valid"]["verify_flags"]
 header = (sdk / "components/mbedtls/mbedtls/include/mbedtls/x509.h").read_text()
 expected_flags = {}
 for name, symbol in (
@@ -76,7 +68,7 @@ results = {}
 for name in ("wrong-host", "untrusted", "expired"):
     value = observed[name]
     flags = value["verify_flags"]
-    assert 0 < flags < 0xFFFFFFFF and not value["verified"] and not value["http"]
+    assert 0 < flags < 0xFFFFFFFF and not value["verified"]
     assert flags & expected_flags[name], (name, flags, expected_flags[name])
     transport = subprocess.run(
         [str(adapter), "cert-positive", str(flags)], capture_output=True, text=True,

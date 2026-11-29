@@ -320,65 +320,7 @@ It does not prove pairing, authenticated device traffic or voice. Do not run it
 as a recurring health check: unauthenticated requests count toward the source
 IP's failure limit.
 
-## Optional LAN and Tailnet listeners
-
-The default config still serves only its existing `bind_host`/`host_header`.
-For a matched gateway and device package that supports native Tailnet voice, one
-gateway can also bind a second explicitly chosen local IPv4 address. Add these
-two optional settings to the **same** private file, without changing the LAN
-settings. In `.env`:
-
-```text
-POCKET_GATEWAY_TAILNET_BIND_HOST=100.64.12.34
-POCKET_GATEWAY_TAILNET_FQDN=gateway.example.test
-```
-
-Or, in the JSON document:
-
-```text
-"tailnet_bind_host": "100.64.12.34",
-"tailnet_fqdn": "gateway.example.test"
-```
-
-Replace the example with this host's actual Tailscale IPv4, in `100.64.0.0/10`;
-the two range endpoints, malformed and duplicate addresses are rejected. This is
-an exact local bind on the existing `port`, not a wildcard or a second process.
-Replace the example FQDN with the same canonical lowercase dotted certificate
-FQDN configured on the device (at most 63 characters). Both fields must be
-present together. The additional listener accepts exactly
-`Host: <tailnet_fqdn>:<port>`;
-the LAN listener still accepts exactly the pre-existing `host_header`. The
-native Tailnet transport uses the FQDN and port in Host while dialing the chosen
-CGNAT IP; the LAN transport uses its configured legacy Host. Each request must
-also pass the existing bearer and TLS checks, and both routes share one rate
-registry, journal and single active call. The device still verifies the server
-certificate against its separately configured FQDN; use a matching trusted
-certificate on both paths. Do not disable TLS verification.
-
-CGNAT range validation does **not** prove the address is a Tailscale interface
-or restrict who can reach it. Choose the intended local Tailscale address
-yourself and configure appropriate host firewall and Tailnet ACLs. If the
-optional address is unavailable at bind time (`EADDRNOTAVAIL`), the gateway
-serves the existing LAN listener and retries that exact Tailnet address every
-10 seconds. Startup reports `Tailnet address unavailable; retrying` and reports
-`Tailnet listener ready` once the bind succeeds. This is listener readiness, not
-proof that the Tailnet or device can reach it. Other bind/start failures, including
-address in use or permission errors, fail closed with `listen_failed`. LAN bind
-failure also fails the whole startup. Network ordering does not guarantee
-Tailscale readiness. The gateway does not detect interface loss after a successful
-bind or automatically select a changed address; recovery after an interface goes
-away and returns is unverified. Failure to bind can occur after the existing same-host
-attachment refresh, so do not assume no prior startup state change. Cleanup
-failure or forced process interruption is not proof all sockets were released;
-verify the old process has exited before starting another owner. A stalled
-listener startup or cleanup can delay cancellation while ownership is retained.
-Listener cleanup does not prove every accepted transport has closed: an
-incomplete TLS handshake can remain outside aiohttp's tracked connections.
-The production gateway's release path is the sole owner of listener cleanup;
-it does not call the returned closer concurrently. To restore LAN-only operation
-after a deliberate stop, remove both optional fields and start
-the same service with its original configuration. The feature is offline-tested;
-it does not establish deployed, off-home or device voice success.
+The device-facing listener binds only to the configured gateway LAN address. Existing private config files can retain obsolete secondary-listener fields during upgrade.
 
 The equivalent foreground CLI, **shown for reference, not a second process**:
 

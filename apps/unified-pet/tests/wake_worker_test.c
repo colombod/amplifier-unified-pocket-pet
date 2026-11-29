@@ -42,8 +42,8 @@ static int xTaskCreate(void (*fn)(void*),const char *name,int size,void *arg,int
 }
 static void xTaskNotifyGive(TaskHandle_t t){assert(t);pthread_mutex_lock(&notify_lock);signals++;pthread_cond_signal(&signal_worker);pthread_mutex_unlock(&notify_lock);}
 static void ulTaskNotifyTake(int clear,int timeout){pthread_mutex_lock(&notify_lock);while(!signals)pthread_cond_wait(&signal_worker,&notify_lock);signals=0;pthread_mutex_unlock(&notify_lock);}
-static bool tailnet_spike_audio_acquire(void){return !atomic_exchange(&ownership,true);}
-static void tailnet_spike_audio_release(void){assert(atomic_exchange(&ownership,false));}
+static bool device_audio_acquire(void){return !atomic_exchange(&ownership,true);}
+static void device_audio_release(void){assert(atomic_exchange(&ownership,false));}
 static int nvs_open(const char *name,int mode,int *s){*s=1;return ESP_OK;}
 static int nvs_get_blob(int s,const char *key,void *out,size_t *n){return -1;}
 static int nvs_set_blob(int s,const char *key,const void *data,size_t n){assert(n<=sizeof(blob));memcpy(blob,data,n);blob_size=n;return 0;}

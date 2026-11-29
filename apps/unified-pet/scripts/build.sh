@@ -85,7 +85,7 @@ from pathlib import Path
 pins={
  "dependencies.lock":"ee9197346a7f843fc9b0e913280b9d15d8a3dec7497eb85239124433179ab2b1",
  "main/idf_component.yml":"3900352b0660ba70c8cf913aa911faf1666eb82c670243bdf13bfa086ed057b1",
- "sdkconfig.defaults":"b2304dcd8a6b139208129966b9ecfb8a43dc2e1208a863e8ac14c4c63e97e5de",
+ "sdkconfig.defaults":"7c059ee4076e5adcaa3dec7f06c55fe3640ebf7351fdf481ef9212f1a2a481f9",
 }
 for name,expected in pins.items():
     if hashlib.sha256(Path(name).read_bytes()).hexdigest()!=expected:

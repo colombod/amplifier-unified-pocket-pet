@@ -11,7 +11,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # Compile unchanged production bodies. The SDK includes alone are replaced
     # with pthread and file fixtures; both DSP and admission run in C.
     source=(app/"main/wake_listener.c").read_text()
-    for header in ("audio_test.h","tailnet_spike.h","freertos/FreeRTOS.h","freertos/task.h",
+    for header in ("audio_test.h","device_activity.h","freertos/FreeRTOS.h","freertos/task.h",
                    "freertos/semphr.h","nvs.h","esp_heap_caps.h","esp_timer.h"):
         source=source.replace('#include "'+header+'"','')
     (d/"worker.inc").write_text(source)

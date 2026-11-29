@@ -1,5 +1,7 @@
 # Pocket pet experiment intent
 
+**Current device scope.** The Waveshare ESP32-S3 Touch AMOLED 1.8 V2 prototype supports LAN use only. Connect the pet and its Amplifier gateway to the same local network. Away-from-home functionality is unavailable. The dated discussions below preserve the original proposals.
+
 ## Source: quotations from initial workspace chat 2026-11-09
 
 User source session: initial workspace chat (identifier redacted).

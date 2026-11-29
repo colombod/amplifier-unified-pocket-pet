@@ -1,17 +1,14 @@
 cmake_minimum_required(VERSION 3.16)
-set(PROJECT_VER "0.3.24-setup-preview")
+set(PROJECT_VER "0.3.25-lan-preview")
 if(PET_PRIVATE_MIC_DIAG)
-    set(PROJECT_VER "0.3.24-setup-preview-micdiag")
+    set(PROJECT_VER "0.3.25-lan-preview-micdiag")
     # Private configuration must never seed the normal sdkconfig.
     set(SDKCONFIG "${CMAKE_CURRENT_LIST_DIR}/build-bench/sdkconfig")
     set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.bench.defaults")
 endif()
 get_filename_component(PET_REPO "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 list(APPEND EXTRA_COMPONENT_DIRS
-    "${PET_REPO}/components/pet_tls"
-    "${PET_REPO}/components/pet_touch_calibration"
-    "${PET_REPO}/components/tailtiny"
-    "${PET_REPO}/components/tailtiny/components/wireguard_lwip")
+    "${PET_REPO}/components/pet_touch_calibration")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(unified_pet)
 idf_build_get_property(pet_idf_version IDF_VER)

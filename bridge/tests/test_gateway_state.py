@@ -1409,18 +1409,6 @@ def config_code(case: OfflineTestCase, doc: Any) -> str:
 
 
 class ConfigAcceptTest(OfflineTestCase):
-    def test_tailnet_listener_is_optional_and_explicit(self):
-        legacy = gs.parse_config(good_config())
-        self.assertIsNone(legacy.tailnet_bind_host)
-        self.assertIsNone(legacy.tailnet_fqdn)
-        for address in ("100.64.0.1", "100.127.255.254"):
-            with self.subTest(address=address):
-                cfg = gs.parse_config(good_config(
-                    tailnet_bind_host=address, tailnet_fqdn="gateway.example.test"))
-                self.assertEqual(cfg.tailnet_bind_host, address)
-                self.assertEqual(cfg.tailnet_fqdn, "gateway.example.test")
-                self.assertEqual((cfg.bind_host, cfg.host_header),
-                                 ("192.168.1.10", "192.168.1.10:8443"))
 
     def test_explicit_existing_auth_root_is_optional_private_and_not_in_repr(self):
         cfg = gs.parse_config(good_config(auth_root="/private/existing/auth"))
@@ -1469,7 +1457,14 @@ class ConfigAcceptTest(OfflineTestCase):
         self.assertEqual((cfg.model, cfg.voice), ("gpt-live-2", "alloy"))
         self.assertEqual(cfg.pet_token_sha256, (HASH_A, HASH_B))
 
-    def test_t_state_cfg_private_ranges_and_cgnat_are_accepted_for_bind_and_host(self):
+    def test_obsolete_secondary_listener_cannot_create_another_binding(self):
+        cfg = gs.parse_config(good_config(tailnet_bind_host="100.64.0.8",
+                                          tailnet_fqdn="old.example.test"))
+        self.assertEqual(cfg, gs.parse_config(good_config()))
+        with self.assertRaises(gs.GatewayProtocolError):
+            gs.parse_config(good_config(bind_host="100.64.0.8", host_header="100.64.0.8"))
+
+    def test_t_state_cfg_lan_ranges_are_accepted_for_bind_and_host(self):
         for ip in (
             "10.0.0.5",
             "10.255.255.255",
@@ -1477,8 +1472,6 @@ class ConfigAcceptTest(OfflineTestCase):
             "172.31.255.254",
             "192.168.1.5",
             "192.168.255.255",
-            "100.64.0.1",
-            "100.127.255.255",
         ):
             with self.subTest(ip=ip):
                 cfg = gs.parse_config(good_config(bind_host=ip, host_header=ip))
@@ -1526,36 +1519,7 @@ class ConfigAcceptTest(OfflineTestCase):
 
 
 class ConfigRejectTest(OfflineTestCase):
-    def test_tailnet_listener_rejects_non_cgnat_noncanonical_and_duplicate_addresses(self):
-        for value in (None, "", 5, True, [], "0.0.0.0", "127.0.0.1",
-                      "10.0.0.1", "192.168.1.10", "100.63.255.255",
-                      "100.128.0.0", "100.64.0.0", "100.127.255.255",
-                      "100.064.0.1", "100.64.0.1 ", "100.64.0.1:8443",
-                      "100.64.0.1/10", "example.test", "::1"):
-            with self.subTest(value=value):
-                self.assertEqual(config_code(self, good_config(
-                    tailnet_bind_host=value, tailnet_fqdn="gateway.example.test")),
-                                 "config_invalid")
-        self.assertEqual(config_code(self, good_config(
-            bind_host="100.64.0.1", tailnet_bind_host="100.64.0.1",
-            tailnet_fqdn="gateway.example.test")), "config_invalid")
 
-    def test_tailnet_address_and_device_fqdn_must_be_valid_and_supplied_together(self):
-        for missing in (dict(tailnet_bind_host="100.64.0.1"),
-                        dict(tailnet_fqdn="gateway.example.test")):
-            self.assertEqual(config_code(self, good_config(**missing)), "config_invalid")
-        for name in (None, 1, True, "", "localhost", "1.2.3.4", ".example.test",
-                     "host..test", "-host.test", "host-.test", "host.-test",
-                     "host.test.", "Host.test", "*.example.test",
-                     "gateway.example.test:8443", "https://gateway.example.test",
-                     "gateway.example.test ", "é.example", "a" * 64 + ".test"):
-            with self.subTest(name=name):
-                self.assertEqual(config_code(self, good_config(
-                    tailnet_bind_host="100.64.0.1", tailnet_fqdn=name)), "config_invalid")
-        for name in ("a.b", "1host.test", "a-b.c", "a" * 61 + ".b"):
-            with self.subTest(name=name):
-                self.assertEqual(gs.parse_config(good_config(
-                    tailnet_bind_host="100.64.0.1", tailnet_fqdn=name)).tailnet_fqdn, name)
 
     def test_t_state_cfg_non_dict_documents_are_config_invalid(self):
         for doc in (None, [], "x", 1, good_config().items()):

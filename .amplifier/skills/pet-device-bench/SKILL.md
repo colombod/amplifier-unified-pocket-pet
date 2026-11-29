@@ -17,7 +17,7 @@ calls play sound. Tell the person what they will see and for how long.
 1. Build the bench variant: the normal build command from
    `apps/unified-pet/scripts/build.sh` with `PET_PRIVATE_MIC_DIAG=1` added
    (output `apps/unified-pet/build-bench/unified_pet.bin`, version
-   `*-private-micdiag`). The normal build has no console and keeps no report.
+   `*-private-micdiag`). The private voice commands and per-call report require this variant. The normal hotspot-test build exposes the separate mic-off gateway probe below.
 2. Install it app-only and keep the previous image for rollback.
 3. Give the pet something to call. The real gateway dials the voice provider:
    that is a paid call, ask first. A provider-free listener avoids that.
@@ -35,6 +35,9 @@ calls play sound. Tell the person what they will see and for how long.
 
 Scripts are in `scripts/` beside this file; record formats, console commands and
 exit reasons are in [references/report-format.md](references/report-format.md).
+
+## Check the private gateway with the microphone off
+
 
 ## Method
 

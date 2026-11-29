@@ -2,7 +2,7 @@
 
 ## Current delivery direction
 
-Ship a portable voice interface to **all authorized Amplifier Unified work**, over Tailscale including away from home: existing conversations/workspaces, status and attention, answering waiting questions, and starting new work/workspaces. The selected-session round trip is one working increment, not a permanent binding or the whole product.
+Ship a portable voice interface to **all authorized Amplifier Unified work**, on the same LAN as the gateway: existing conversations/workspaces, status and attention, answering waiting questions, and starting new work/workspaces. The selected-session round trip is one working increment, not a permanent binding or the whole product.
 
 Use `docs/VISION.md` for direction, `docs/ARCHITECTURE.md` for the design and extension points, `docs/CONTRACT.md` for promises, and `PROJECT-BRIEF.md` for sequencing and evidence. Apply Microsoft Amplifier Converge through these concise documents, not new enforcement machinery. Reuse existing device and Unified capabilities; do not replace the project with a new chatbot, manager runtime or orchestration framework. Each increment must produce a usable integrated outcome. An architectural change needs an evidenced obstacle to that outcome, not a preference for a new design.
 
@@ -42,37 +42,13 @@ Preserve original quotations and evidence in docs/intent.md. Current direction i
 
 Keep flash backups, credentials, enrollment keys, raw serial logs, raw audio and build outputs out of Git. Inspect staged content before every push. Record exact versions, failures and validation limits in sanitized evidence. Historical Linux toolkit work in docs/development-toolkit.md remains a separate record; this Mac uses Docker instead.
 
-## Setup credential invariants
-
-The existing AP-local phone page also saves an optional Tailscale auth key through token-protected `/configure` with `action: "tailscale_key"`. This branch is independent of station connection, Wi-Fi/OpenAI entry and Wi-Fi save generations; it never enrolls or connects Tailscale. `pet_setup/ts_auth_key` is bounded to 255 bytes, blank/omitted means keep, and HTTP returns only `tailscale_key_saved`. Device code may call `network_copy_tailscale_auth_key` after `network_init`; the caller owns and wipes its buffer, as with the OpenAI accessor. Ordinary NVS/HTTP-over-WPA2 limitations remain; failed writes/commits are not acknowledged, and rollback is best-effort, not a flash transaction.
-
-Run `node tests/setup_page_test.mjs` for independent save/pending/edit behavior. In the IDF Docker environment, also run `cc -Wall -Wextra -Werror -I main -I "$IDF_PATH/components/json/cJSON" tests/setup_tailscale_test.c "$IDF_PATH/components/json/cJSON/cJSON.c" -o /tmp/setup_tailscale_test && /tmp/setup_tailscale_test`; this executes the production handler/storage helpers with fault-injected NVS, not a second persistence implementation.
-
-## Existing native connectivity spike
-
-Bounded physical Tailscale/TLS/HTTP success and persisted identity reuse are recorded in the workspace evidence. This does not qualify continuous audio over Tailscale, off-site operation or coexistence with the UI. The restrictions below describe the current spike implementation, not the final product architecture.
-
-Do not run the diagnostic tunnel until its shutdown race is repaired and verified.
-Source review found that a task-done event can wake destruction while the signaling
-task still accesses the event group. The earlier bounded probe did not prove safe
-teardown; retain resources whenever task exit has not been established.
-
-`tailnet_spike` is boot-idle and starts only from Settings or USB Serial/JTAG commands `tailnet start`, `tailnet cancel`, `tailnet status` (newline terminated, 31-byte input cap, unknown input discarded without echo). Init creates one idle test worker plus the USB receiver; saving any phone setting never connects. Voice/local audio and the spike share atomic exclusive admission. Failed teardown retains the runtime and blocks retry/audio until restart; never free it or restart it to conceal missing task-exit proof.
-
-Phone `action: "unified_target"` saves one checked versioned nonsecret `pet_setup/unified_target` record (blank host, default port 8941). Only canonical lowercase FQDNs, not IPs/URLs, are accepted; user edits survive late prefill/save responses. Before any TailTiny start the network worker must acknowledge actual HTTP/DNS listener stop and AP pause, not merely queue AP closure. Restoration follows proven tunnel teardown.
-
-Vendored TailTiny v3.1.0 provenance/patches are in `components/tailtiny/source-manifest.json`. Its `microlink/identity_v1` key now holds a v2 record validating all three keypairs and enrollment phase: PREPARED (never attempted), ATTEMPTED (possibly sent), REGISTERED (authorized response). PREPARED may retry credential copy without replacing identity; checked commit/reopen/readback of ATTEMPTED must precede the first enrollment send. Ambiguous/restarted ATTEMPTED and REGISTERED reuse identity without AuthKey. Unknown v1 phase, corruption, partial records and I/O failure never regenerate/erase or authorize a send. Only the runtime-owned 256-byte bootstrap buffer is a credential source; legacy config/settings and caller auth pointers are ignored. Scrub transient JSON/H2 copies and the bootstrap buffer after consumption or proven task exit, never free under active tasks. `tests/run_enrollment.sh` compiles exact production constructor/registration bodies with hardware/NVS/transport stubs and send counters; its `alloc_fault_auth` (helper) and `alloc_fault_reg` (full caller) scenarios pin the auth-construction allocation-failure invariant (credentials wiped, zero transport sends) using actual cJSON allocation faults. The immutable exact-peer/TCP-port plaintext fence is local defense, not tailnet ACL enforcement. Application TLS requires trusted chain, hostname and clock; the public bundle does not establish trust in Unified's private CA.
-
-Run both Node suites (`setup_page_test.mjs`, `setup_unified_page_test.mjs`) and `sh tests/run_native.sh <output-dir>` inside the pinned SDK image; native suites use actual production helpers, cJSON/X25519 and ASan/UBSan. `tailnet_tls_test.py` drives the production TLS implementation with real host mbedTLS and synthetic certificates over socketpairs; `tls_host` stubs only hardware seams. Offline build receipts, exact USB path, caps and unexercised physical/lifecycle boundaries belong to `working-files/tailnet-connectivity` in the workspace, not tracked source. Passing these checks is not enrollment, reset persistence, measured device memory, direct/DERP delivery or device TLS trust.
-
 ## Supported firmware and shared components
 
 `apps/unified-pet` is the only supported firmware build. Use `sh scripts/build.sh`
 from the repository root. Root `main/` holds historical standalone source still
 used by regression tests. Never import it into the supported firmware or restore
 it as a product build target.
-TLS/HTTP and full calibration live once in `components/pet_tls` and
-`components/pet_touch_calibration`. Keep root calibration's `pet_touch/map` and
+Full calibration lives in `components/pet_touch_calibration`. Keep root calibration's `pet_touch/map` and
 probe API unchanged; only new-app builds select the private touch store define.
 Run canonical `sh tests/run_shared.sh <output-dir>` in the pinned SDK with
 `PET_TLS_HOST_LIB` set to the existing real-host mbedTLS library cache, in addition
@@ -100,11 +76,6 @@ Recheck `amplifier_web/device_pairing.py` `permits_companion` in the Unified rel
 - While a voice call is open, poll the exact accepted request until its reply is ready; waiting for Unified isn't voice inactivity. Start the short reply retrieval window only on exact completion with a missing answer row. After playback, start a fresh listening interval. The total call cap and mic-off still close audio without replaying or cancelling accepted work.
 - The gateway follows a Unified restart by itself (`host_restart_follow` in the event log). Its credential store has a single owner: a second process gets `auth_locked`.
 - A spoken test must need Unified ("what is this chat's title"). The voice model answers general knowledge itself, and then nothing is sent.
-
-### Tailscale: what exists
-
-- Works: the gateway host reaches Unified over Tailscale. The pet reaches the gateway on the same LAN.
-- Not built: the pet away from the gateway's LAN. The firmware accepts only private LAN addresses (10/8, 172.16/12, 192.168/16) for the gateway, voice does not use the device's own Tailscale, and that device-side code is a connectivity spike with an unrepaired shutdown race (see above). The gateway's optional Tailnet listener has no device counterpart yet.
 
 ## Current promises and historical prototype references
 

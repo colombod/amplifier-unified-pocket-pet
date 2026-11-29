@@ -20,7 +20,8 @@
 #include "attention.h"
 #include "live_voice.h"
 #include "touch_calibration.h"
-#include "tailnet_spike.h"
+#include "device_activity.h"
+#include "usb_setup.h"
 #include "device_power.h"
 #include "power_input.h"
 
@@ -32,6 +33,9 @@ static lv_obj_t *audio_panel,*audio_back,*volume_label;
 static lv_obj_t *talk_button,*talk_label,*audio_open_button,*settings_panel,*settings_gear,*microphone_icon,*mute_slash;
 static lv_obj_t *wifi_badge,*settings_connection,*settings_signal,*settings_key;
 static lv_obj_t *back_button;
+static lv_obj_t *wifi_panel,*wifi_note,*wifi_rows[NETWORK_WIFI_LIMIT];
+static network_wifi_list_t displayed_wifi;
+static char picker_error[64];
 static lv_obj_t *wake_panel,*wake_note,*wake_toggle_label;
 static int64_t manual_until;
 static wake_wait_t pending_wait;
@@ -236,6 +240,20 @@ static void talk_clicked(lv_event_t *event){
 }
 static void settings_clicked(lv_event_t *event){wake_cancel();lv_obj_clear_flag(settings_panel,LV_OBJ_FLAG_HIDDEN);}
 static void settings_closed(lv_event_t *event){lv_obj_add_flag(settings_panel,LV_OBJ_FLAG_HIDDEN);}
+static void wifi_opened(lv_event_t *event) {
+    panel_requested=false;
+    picker_error[0]=0;
+    lv_obj_remove_flag(wifi_panel,LV_OBJ_FLAG_HIDDEN);
+}
+static void wifi_closed(lv_event_t *event){lv_obj_add_flag(wifi_panel,LV_OBJ_FLAG_HIDDEN);}
+static void wifi_selected(lv_event_t *event) {
+    for(unsigned i=0;i<displayed_wifi.count;i++) {
+        if(lv_event_get_target(event)!=wifi_rows[i])continue;
+        esp_err_t err=network_select_wifi(displayed_wifi.names[i]);
+        strlcpy(picker_error,err==ESP_OK?"":"Wi-Fi busy or settings unavailable. Try again.",sizeof(picker_error));
+        break;
+    }
+}
 static void align_touch_clicked(lv_event_t *event){touch_calibration_begin();}
 static void audio_clicked(lv_event_t *event){lv_obj_add_flag(settings_panel,LV_OBJ_FLAG_HIDDEN);lv_obj_clear_flag(audio_panel,LV_OBJ_FLAG_HIDDEN);}
 static void audio_closed(lv_event_t *event){lv_obj_add_flag(audio_panel,LV_OBJ_FLAG_HIDDEN);lv_obj_clear_flag(settings_panel,LV_OBJ_FLAG_HIDDEN);}
@@ -318,12 +336,12 @@ static void power_accept(lv_event_t *event) {
     /* Recheck at the actual confirmation. Voice retains the media claim
      * through task reaping, including unproven teardown (even if mic off).
      * No stop, cancel, queue drain, or new session is triggered here. */
-    if(!tailnet_spike_power_claim()) {
+    if(!device_power_claim()) {
         power_notice("Pet is busy","Turn off the mic and wait for audio to close, then try again.");
         return;
     }
     if(!network_power_claim()) {
-        tailnet_spike_power_release();
+        device_power_release();
         power_notice("Pet is busy","Wait for Wi-Fi or phone setup to finish, then try again.");
         return;
     }
@@ -340,7 +358,7 @@ static void power_refresh(lv_timer_t *timer) {
         power_result_t result=device_power_result();
         if(result==POWER_PENDING)return;
         network_power_release();
-        tailnet_spike_power_release();
+        device_power_release();
         power_running=false;
         if(result==POWER_BOOT_HELD)
             power_notice("Restart not performed","Release BOOT, then try again.");
@@ -365,13 +383,42 @@ static void update_label(lv_obj_t *object,const char *text) {
     const char *shown=lv_label_get_text(object);
     if(!shown || strcmp(shown,text)!=0) lv_label_set_text(object,text);
 }
+static void refresh_wifi_picker(const network_status_t *status,const char *connection) {
+    if(lv_obj_has_flag(wifi_panel,LV_OBJ_FLAG_HIDDEN))return;
+    network_wifi_list_t known={0};
+    network_wifi_list(&known);
+    for(unsigned i=0;i<NETWORK_WIFI_LIMIT;i++) {
+        lv_obj_t *row=wifi_rows[i];
+        if(i>=known.count){lv_obj_add_flag(row,LV_OBJ_FLAG_HIDDEN);continue;}
+        if(i>=displayed_wifi.count || strcmp(known.names[i],displayed_wifi.names[i])) {
+            char shown[33];
+            if(!wifi_name_display(shown,sizeof(shown),known.names[i]))snprintf(shown,sizeof(shown),"Saved network %u",i+1);
+            lv_label_set_text(lv_obj_get_child(row,0),shown);
+        }
+        lv_obj_remove_flag(row,LV_OBJ_FLAG_HIDDEN);
+        if(status->joining)lv_obj_add_state(row,LV_STATE_DISABLED);
+        else lv_obj_remove_state(row,LV_STATE_DISABLED);
+    }
+    displayed_wifi=known;
+    char result[88];
+    const char *note=connection;
+    if(!known.count)note="Add your first network using phone or USB setup.";
+    else if(status->joining)note="Connecting to Wi-Fi...";
+    else if(picker_error[0])note=picker_error;
+    else if(status->switch_result==WIFI_SWITCH_READ_FAILED)note="Could not read saved Wi-Fi settings.";
+    else if(status->switch_result==WIFI_SWITCH_UNSAVED)note="Connected, but the selection could not be saved.";
+    else if(status->switch_result==WIFI_SWITCH_UNAVAILABLE) {
+        snprintf(result,sizeof(result),"Selected network unavailable.\n%s",connection);
+        note=result;
+    }
+    else if(!status->connected)note=status->message;
+    update_label(wifi_note,note);
+}
 static void refresh(lv_timer_t *timer) {
     diag_mark(&input_diag.loop_in);
     audio_test_reap_finished();live_voice_reap_finished();
     audio_test_status_t a;audio_test_snapshot(&a);
     live_status_t voice;live_voice_snapshot(&voice);
-    tailnet_spike_status_t tn;tailnet_spike_snapshot(&tn);
-    bool tailnet_busy=tn.active||!tn.cleaned_up;
     bool releasing=voice.state==LIVE_CLOSING&&!voice.active;
     bool closing=releasing||(voice.active&&voice.state==LIVE_CLOSING);
     bool connecting=voice.active&&voice.state==LIVE_CONNECTING;
@@ -387,17 +434,18 @@ static void refresh(lv_timer_t *timer) {
     }
     if(voice.active)lv_obj_add_state(settings_gear,LV_STATE_DISABLED);
     else lv_obj_remove_state(settings_gear,LV_STATE_DISABLED);
-    if(releasing||tailnet_busy||(a.busy && !voice.active))lv_obj_add_state(talk_button,LV_STATE_DISABLED);
+    if(releasing||(a.busy && !voice.active))lv_obj_add_state(talk_button,LV_STATE_DISABLED);
     else lv_obj_remove_state(talk_button,LV_STATE_DISABLED);
     char text[96];
     snprintf(text,sizeof(text),"Volume %d%%",a.volume);
     update_label(volume_label,text);
-    if(a.busy||tailnet_busy)lv_obj_add_state(audio_back,LV_STATE_DISABLED);
+    if(a.busy)lv_obj_add_state(audio_back,LV_STATE_DISABLED);
     else lv_obj_remove_state(audio_back,LV_STATE_DISABLED);
     network_status_t s;network_snapshot(&s);
     const char *signal=s.rssi>=-55?"excellent":s.rssi>=-67?"good":s.rssi>=-75?"fair":"weak";
     /* The network's name only while associated with it (wifi_name.h). */
     char connection[40];wifi_name_line(connection,sizeof(connection),s.connected,s.joining,s.ssid);
+    refresh_wifi_picker(&s,connection);
     /* LV_LABEL_LONG_MODE_DOTS can edit the label's displayed text in place. */
     static char last_connection[sizeof(connection)];
     if(!lv_label_get_text(settings_connection) || strcmp(connection,last_connection)!=0) {
@@ -435,10 +483,10 @@ static void refresh(lv_timer_t *timer) {
     bool home=!visible&&!teach_screen&&lv_obj_has_flag(inbox_panel,LV_OBJ_FLAG_HIDDEN)&&lv_obj_has_flag(settings_panel,LV_OBJ_FLAG_HIDDEN)&&
         lv_obj_has_flag(audio_panel,LV_OBJ_FLAG_HIDDEN)&&lv_obj_has_flag(power_panel,LV_OBJ_FLAG_HIDDEN)&&
         (!calibration_panel||lv_obj_has_flag(calibration_panel,LV_OBJ_FLAG_HIDDEN));
-    bool ready=home&&!s.setup&&!s.setup_paused&&s.connected&&!s.joining&&s.bridge_valid&&s.bridge_enabled&&s.bridge_token_saved&&
-        !voice.active&&!releasing&&!tailnet_busy&&!a.busy;
+    bool ready=home&&!s.setup&&s.connected&&!s.joining&&s.bridge_valid&&s.bridge_enabled&&s.bridge_token_saved&&
+        !voice.active&&!releasing&&!a.busy;
     bool configured=s.connected&&!s.joining&&s.bridge_valid&&s.bridge_enabled&&s.bridge_token_saved;
-    bool inbox_allowed=configured&&!s.setup&&!voice.active&&!tailnet_busy&&!power_running;
+    bool inbox_allowed=configured&&!s.setup&&!voice.active&&!power_running;
     attention_allow(inbox_allowed);
     if(home&&attention_pending()&&configured&&!voice.active)lv_obj_clear_flag(inbox_link,LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(inbox_link,LV_OBJ_FLAG_HIDDEN);
@@ -488,7 +536,7 @@ void app_main(void) {
     /* Never erase user settings as an automatic response to an NVS error. */
     ESP_ERROR_CHECK(nvs_flash_init());wake_init();
     network_init();audio_tests_init();live_voice_init();
-    ESP_ERROR_CHECK(tailnet_spike_init());attention_init();
+    ESP_ERROR_CHECK(usb_setup_init());attention_init();
     lv_display_t *display=bsp_display_start();assert(display);
     ESP_ERROR_CHECK(bsp_display_backlight_on());
     bsp_display_lock(0);
@@ -573,14 +621,16 @@ void app_main(void) {
     settings_panel=lv_obj_create(screen);lv_obj_set_size(settings_panel,368,448);lv_obj_center(settings_panel);
     lv_obj_set_style_bg_color(settings_panel,lv_color_hex(0x0f172a),0);lv_obj_set_style_border_width(settings_panel,0,0);
     lv_obj_set_style_pad_all(settings_panel,0,0);lv_obj_remove_flag(settings_panel,LV_OBJ_FLAG_SCROLLABLE);
-    label(settings_panel,"Settings",340,0,14,&lv_font_montserrat_22);
+    label(settings_panel,"Settings · LAN only",340,0,14,&lv_font_montserrat_22);
     settings_connection=label(settings_panel,"",330,0,52,&lv_font_montserrat_16);
     /* One line: a name too wide for it ends in dots and never moves the lines below. */
     lv_label_set_long_mode(settings_connection,LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_height(settings_connection,lv_font_get_line_height(&lv_font_montserrat_16));
     settings_signal=label(settings_panel,"",330,0,74,&lv_font_montserrat_16);
     settings_key=label(settings_panel,"",330,0,100,&lv_font_montserrat_14);
-    footer=button(settings_panel,"Phone setup",0,0,280,setup_clicked);lv_obj_align(footer,LV_ALIGN_TOP_MID,0,140);lv_obj_set_height(footer,40);
+    lv_obj_t *wifi_link=button(settings_panel,"Saved Wi-Fi",0,0,144,wifi_opened);
+    lv_obj_align(wifi_link,LV_ALIGN_TOP_MID,-80,140);lv_obj_set_height(wifi_link,40);
+    footer=button(settings_panel,"Phone setup",0,0,144,setup_clicked);lv_obj_align(footer,LV_ALIGN_TOP_MID,80,140);lv_obj_set_height(footer,40);
     audio_open_button=button(settings_panel,"Volume",0,0,280,audio_clicked);lv_obj_align(audio_open_button,LV_ALIGN_TOP_MID,0,186);lv_obj_set_height(audio_open_button,40);
     lv_obj_t *alignment=button(settings_panel,"Touch alignment",0,0,280,align_touch_clicked);lv_obj_align(alignment,LV_ALIGN_TOP_MID,0,232);lv_obj_set_height(alignment,40);
     lv_obj_t *restart=button(settings_panel,"Restart",0,0,130,restart_clicked);lv_obj_align(restart,LV_ALIGN_TOP_MID,-75,282);
@@ -589,6 +639,22 @@ void app_main(void) {
     lv_obj_align(wake_link,LV_ALIGN_TOP_MID,0,337);lv_obj_set_height(wake_link,39);
     button(settings_panel,"Back to Amplifier Assistant",0,-20,280,settings_closed);
     lv_obj_add_flag(settings_panel,LV_OBJ_FLAG_HIDDEN);
+    wifi_panel=lv_obj_create(screen);lv_obj_set_size(wifi_panel,368,448);lv_obj_center(wifi_panel);
+    lv_obj_set_style_bg_color(wifi_panel,lv_color_hex(0x0f172a),0);
+    lv_obj_set_style_text_color(wifi_panel,lv_color_hex(0xf1f5f9),0);
+    lv_obj_set_style_pad_all(wifi_panel,0,0);lv_obj_remove_flag(wifi_panel,LV_OBJ_FLAG_SCROLLABLE);
+    label(wifi_panel,"Saved Wi-Fi",320,0,18,&lv_font_montserrat_22);
+    wifi_note=label(wifi_panel,"",310,0,58,&lv_font_montserrat_16);
+    for(unsigned i=0;i<NETWORK_WIFI_LIMIT;i++) {
+        lv_obj_t *row=button(wifi_panel,"",0,0,296,wifi_selected);
+        lv_obj_align(row,LV_ALIGN_TOP_MID,0,122+(int)i*60);
+        lv_obj_t *name=lv_obj_get_child(row,0);
+        lv_obj_set_width(name,258);lv_label_set_long_mode(name,LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
+        lv_obj_set_style_text_align(name,LV_TEXT_ALIGN_CENTER,0);
+        wifi_rows[i]=row;lv_obj_add_flag(row,LV_OBJ_FLAG_HIDDEN);
+    }
+    button(wifi_panel,"Back to settings",0,-18,264,wifi_closed);
+    lv_obj_add_flag(wifi_panel,LV_OBJ_FLAG_HIDDEN);
     inbox_panel=lv_obj_create(screen);lv_obj_set_size(inbox_panel,368,448);lv_obj_center(inbox_panel);
     lv_obj_set_style_bg_color(inbox_panel,lv_color_hex(0x0f172a),0);
     inbox_title=label(inbox_panel,"Gateway message",316,0,14,&lv_font_montserrat_16);
