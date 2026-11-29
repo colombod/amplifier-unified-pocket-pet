@@ -1,6 +1,6 @@
 import { SettingsPort } from "./port.js";
 import { chooseDevice, readIdentity } from "./device-picker.js";
-import { openUpdater, prepareUpdate, writeUpdate } from "./flash.js";
+import { openUpdater, prepareUpdate, restartPet, writeUpdate } from "./flash.js";
 const $ = id => document.getElementById(id);
 const tabs = [...document.querySelectorAll("nav button")];
 let settings, updater, plan, busy = false, view = ({"#firmware":"update", "#usb":"usb"})[location.hash] || "phone";
@@ -189,7 +189,7 @@ const progress = fraction => { $("progress").hidden=false; $("progress").value=f
 async function disconnectUpdater(reboot) {
   const device = updater; updater = null; plan = null;
   if (!device) return;
-  try { if (reboot) await device.loader.after("hard_reset"); }
+  try { if (reboot) await restartPet(device.transport); }
   finally { await device.transport.disconnect(); }
 }
 $("identify").onclick = () => action("flashStatus", async () => {
@@ -204,12 +204,26 @@ $("identify").onclick = () => action("flashStatus", async () => {
   $("flashStatus").textContent="Connected to ESP32-S3 " + updater.mac + ". Choose a new local file for the 16 MB backup.";
 });
 $("backup").onclick = () => action("flashStatus", async () => {
-  const handle = await showSaveFilePicker({suggestedName:"pocket-pet-" + updater.mac.replaceAll(":","") + "-" + Date.now() + ".bin"});
-  $("flashStatus").textContent="Reading all flash and verifying the saved backup. Keep the USB cable connected.";
-  plan = await prepareUpdate(updater, handle, progress);
-  installStep = plan.current ? -1 : 2;
-  $("flashStatus").textContent=plan.current ? "Backup verified. The preview is already installed." :
-    "Backup verified. Installed " + plan.installed.version + ". Flash firmware is ready.";
+  try {
+    const handle = await showSaveFilePicker({suggestedName:"pocket-pet-" + updater.mac.replaceAll(":","") + "-" + Date.now() + ".bin"});
+    $("flashStatus").textContent="Reading all 16 MiB and verifying the saved backup. Keep the USB cable connected.";
+    plan = await prepareUpdate(updater, handle, progress);
+  } catch (error) {
+    installStep = 0;
+    $("progress").hidden = true;
+    if (!updater) throw error;
+    try { await disconnectUpdater(true); }
+    catch { throw Error(error.message + " Boot could not be confirmed. Unplug and reconnect the pet to run its saved firmware."); }
+    throw Error(error.message + " The original firmware booted and reported its screen ready.");
+  }
+  if (plan.current) {
+    await disconnectUpdater(true);
+    installStep = -1;
+    $("flashStatus").textContent="Backup verified. The preview is already installed and the pet restarted.";
+  } else {
+    installStep = 2;
+    $("flashStatus").textContent="Backup verified. Installed " + plan.installed.version + ". Flash firmware is ready.";
+  }
 });
 $("flash").onclick = () => action("flashStatus", async () => {
   $("flashStatus").textContent="Writing and verifying the application. Keep the cable connected.";

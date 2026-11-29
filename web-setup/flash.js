@@ -1,4 +1,4 @@
-import { ESPLoader, Transport } from "esptool-js";
+import { ESPLoader, Transport } from "esptool-js/src/index.ts";
 import { md5 } from "@noble/hashes/legacy";
 import { bytesToHex } from "@noble/hashes/utils";
 import manifest from "./firmware.json";
@@ -35,8 +35,55 @@ export async function checkImage(bytes, revision, installed = false) {
   requireCheck(digest === manifest.sha256 || (installed && releasedDigests.has(digest)), "Unrecognized firmware digest. No update is available for this image.");
   return { version: text(48, 32), digest };
 }
+export async function restartPet(transport) {
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  await transport.setSignals(false, true);
+  await sleep(150);
+  transport.flushInput();
+  await transport.setSignals(false, false);
+  const deadline = Date.now() + 12000;
+  const decoder = new TextDecoder();
+  let tail = "";
+  while (Date.now() < deadline) {
+    const bytes = transport.peek();
+    if (bytes.length) {
+      const text = tail + decoder.decode(bytes, {stream:true});
+      transport.flushInput();
+      if (/I \(\d+\) pet: UI ready[;.]/.test(text.replace(/\x1b\[[0-9;]*m/g, ""))) return;
+      tail = text.slice(-150);
+    }
+    await sleep(100);
+  }
+  throw Error("Reset sent, but the pet did not confirm that its screen is ready.");
+}
+// While doing the ROM's many short reads, wake on actual USB delivery instead
+// of polling a browser timer per command. The pinned Transport has one reader
+// and calls appendArray synchronously when it adds incoming Web Serial bytes.
+export class PetTransport extends Transport {
+  appendArray(left, right) {
+    const result = super.appendArray(left, right);
+    this.notifyArrival?.(result);
+    return result;
+  }
+  async read(timeout) {
+    const complete = bytes => bytes[0] === 0xc0 && bytes.indexOf(0xc0, 1) >= 1;
+    if (this.romRead && !complete(this.peek())) {
+      try {
+        await new Promise((resolve, reject) => {
+          this.arrivalTimer = setTimeout(() => reject(Error("Incomplete ROM response.")), timeout);
+          this.notifyArrival = bytes => { if (complete(bytes)) resolve(); };
+        });
+      } finally {
+        clearTimeout(this.arrivalTimer);
+        this.notifyArrival = null;
+      }
+    }
+    return super.read(timeout);
+  }
+}
+
 export async function openUpdater(port) {
-  const transport = new Transport(port, false);
+  const transport = new PetTransport(port, false);
   const terminal = { clean() {}, writeLine() {}, write() {} };
   const loader = new ESPLoader({ transport, terminal, baudrate: 115200, romBaudrate: 115200,
     serialOptions: {bufferSize: 64 * 1024} });
@@ -48,54 +95,65 @@ export async function openUpdater(port) {
       security.flashCryptCnt === 0,
       "This updater requires an unencrypted 16 MB ESP32-S3 Pocket Pet.");
     await loader.chip.postConnect(loader);
-    await loader.runStub();
-    requireCheck(loader.IS_STUB && await loader.detectFlashSize() === "16MB", "Expected a 16 MB Pocket Pet.");
-    // Configure the RAM stub for the whole detected flash, including addresses
+    requireCheck(!loader.IS_STUB && !loader.syncStubDetected, "Restart the pet to connect to its ROM loader.");
+    // ESP32-S3 ROM SPI_ATTACH takes an extra four reserved bytes.
+    await loader.checkCommand("attach SPI flash", loader.ESP_SPI_ATTACH, new Uint8Array(8));
+    loader.FLASH_WRITE_SIZE = 0x400;
+    requireCheck(await loader.detectFlashSize() === "16MB", "Expected a 16 MB Pocket Pet.");
+    // Configure the ROM loader for the whole detected flash, including addresses
     // above the default size. This command never writes the flash itself.
     const geometry = new DataView(new ArrayBuffer(24));
     [0, SIZE, 65536, 4096, 256, 0xffff].forEach((word, i) => geometry.setUint32(i * 4, word, true));
     await loader.checkCommand("set flash geometry", 0x0b, new Uint8Array(geometry.buffer));
     const revision = 100 * await loader.chip.getMajorChipVersion(loader) + await loader.chip.getMinorChipVersion(loader);
     return { loader, revision, mac: await loader.chip.readMac(loader), transport };
-  } catch (e) { try { await loader.after("hard_reset"); } catch {} await transport.disconnect().catch(() => {}); throw e; }
+  } catch (e) { try { await restartPet(transport); } catch {} await transport.disconnect().catch(() => {}); throw e; }
+}
+// ESP_READ_FLASH_SLOW (0x0e) is the S3 ROM's addressed, read-only command.
+// It always returns a 64-byte buffer and status, even for a shorter tail.
+async function readRomRange(loader, address, bytes) {
+  const request = new DataView(new ArrayBuffer(8));
+  for (let offset = 0; offset < bytes.length; offset += 64) {
+    const length = Math.min(64, bytes.length - offset);
+    request.setUint32(0, address + offset, true);
+    request.setUint32(4, length, true);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const packet = await loader.checkCommand("read ROM flash", 0x0e, new Uint8Array(request.buffer), 0, 64, 1200);
+        requireCheck(packet.length === 64, "Incomplete ROM read.");
+        bytes.set(packet.subarray(0, length), offset);
+        break;
+      } catch (error) {
+        if (attempt === 3) throw error;
+        await loader.transport.drainInput();
+      }
+    }
+  }
 }
 async function readChecked(loader, address, size, progress) {
   const output = new Uint8Array(size);
-  // Each stub command ends with a binary MD5. Allow one 1 KiB data frame at a
-  // time so the USB driver can drain it before the stub sends the next frame.
-  const frameSize = 1024;
-  const command = new DataView(new ArrayBuffer(16));
-  command.setUint32(8, frameSize, true);
-  command.setUint32(12, 1, true);
-  const ack = new DataView(new ArrayBuffer(4));
-  let pos = 0;
+  let verified = 0;
+  loader.transport.romRead = true;
   try {
-    while (pos < size) {
-      const start = pos;
-      const count = Math.min(256 * 1024, size - start);
-      command.setUint32(0, address + start, true);
-      command.setUint32(4, count, true);
-      const result = await loader.checkCommand("read flash", loader.ESP_READ_FLASH, new Uint8Array(command.buffer));
-      requireCheck(result === 0, "The device refused the read.");
-      while (pos - start < count) {
-        const packet = await loader.transport.read(15000);
-        requireCheck(packet.length === Math.min(frameSize, start + count - pos), "Incomplete USB data frame.");
-        output.set(packet, pos);
-        pos += packet.length;
-        ack.setUint32(0, pos - start, true);
-        await loader.transport.write(new Uint8Array(ack.buffer));
-        if ((pos - start) % (16 * 1024) === 0) progress(pos / size);
+    while (verified < size) {
+      const block = output.subarray(verified, Math.min(verified + 65536, size));
+      const start = address + verified;
+      const expected = (await loader.flashMd5sum(start, block.length)).toLowerCase();
+      for (let attempt = 1; ; attempt++) {
+        await readRomRange(loader, start, block);
+        if (checksum(block) === expected) break;
+        requireCheck(attempt < 2, "ROM read disagrees with the device checksum.");
       }
-      const digest = await loader.transport.read(15000);
-      requireCheck(digest.length === 16 && bytesToHex(digest) === checksum(output.subarray(start, pos)),
-        "USB flash read failed verification.");
-      progress(pos / size);
+      verified += block.length;
+      progress(verified / size);
     }
+    return output;
   } catch (error) {
     output.fill(0);
-    throw new Error(`USB read stopped at ${pos} of ${size} bytes. ${error.message}`);
+    throw new Error(`USB read stopped after ${verified} verified bytes of ${size}. ${error.message}`);
+  } finally {
+    loader.transport.romRead = false;
   }
-  return output;
 }
 export async function prepareUpdate(device, handle, progress) {
   requireCheck((await handle.getFile()).size === 0, "Choose a new empty backup file.");
@@ -108,13 +166,16 @@ export async function prepareUpdate(device, handle, progress) {
   try {
     requireCheck(await sha(backup.subarray(0x8000, 0x8c00)) === tableDigest, "The partition layout does not match this board.");
     const installed = await checkImage(backup.subarray(APP, APP + CAP), revision, true);
+    const original = checksum(backup);
+    requireCheck((await loader.flashMd5sum(0, SIZE)).toLowerCase() === original,
+      "Full backup does not match the device checksum.");
     const digest = await sha(backup);
     const file = await handle.createWritable();
     try { await file.write(backup); await file.close(); } catch (e) { await file.abort().catch(() => {}); throw e; }
     requireCheck(await sha(await (await handle.getFile()).arrayBuffer()) === digest, "Saved backup failed SHA-256 readback.");
     const end = APP + Math.ceil(candidate.length / 4096) * 4096;
     return { candidate, installed, end, before: checksum(backup.subarray(0, APP)), after: checksum(backup.subarray(end)),
-      original: checksum(backup), mac: device.mac, current: installed.digest === manifest.sha256 };
+      original, mac: device.mac, current: installed.digest === manifest.sha256 };
   } finally { backup.fill(0); }
 }
 export async function writeUpdate(device, plan, progress, onVerify = () => {}) {

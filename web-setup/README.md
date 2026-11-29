@@ -13,7 +13,7 @@ Use a Waveshare ESP32-S3-Touch-AMOLED-1.8 **V2**, a USB data cable, and desktop 
 ## Install on a configured pet
 
 1. **Identify the board.** Finish any voice session, close other serial tools, and open the installer. Confirm the V2 model and choose **Connect for update**. This restarts the selected pet. For older firmware, follow the unplug/reconnect prompts, leaving other boards connected.
-2. **Save the backup.** Choose **Save full backup** and create a new private file. Keep the cable connected while the browser reads all 16 MB and checks the saved file. The backup includes credentials.
+2. **Save the backup.** Choose **Save full backup** and create a new private file. Keep the cable connected while the browser reads all 16 MiB, checks each 64 KiB against the chip, then reopens the saved file and checks its SHA-256. The backup includes credentials.
 3. **Install.** Once the installer confirms the backup and shows the installed version, choose **Flash firmware**. It writes the application, reads it back and checks the flash outside the update area.
 4. **Check the restart.** Wait for the verified restart message. On the pet, open **Settings → Phone setup** and check for **0.3.24-setup-preview**. Keep the backup.
 
@@ -31,7 +31,7 @@ For hands-free voice, teach your phrase on the pet and enable it after enrollmen
 
 ## If a step stops
 
-If the USB backup stops, flashing stays disabled. Choose **Restart and disconnect**, reconnect the pet, and start a new backup. A zero-byte file from an interrupted read is empty. Keep your last verified backup.
+If the USB backup stops, flashing stays disabled. The installer attempts a normal restart and waits for the original application to report its screen ready. If the screen stays blank, unplug and reconnect the pet. A zero-byte file from an interrupted read is empty. Keep your last verified backup.
 
 | What you see | What to do |
 | --- | --- |

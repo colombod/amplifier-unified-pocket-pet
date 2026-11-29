@@ -7,7 +7,7 @@ import {md5} from "@noble/hashes/legacy";
 import {bytesToHex} from "@noble/hashes/utils";
 import {fileURLToPath} from "node:url";
 process.chdir(fileURLToPath(new URL(".",import.meta.url)));
-const testBundle = (await build({stdin:{contents:'export * from "./flash.js";',resolveDir:process.cwd()},
+const testBundle = (await build({stdin:{contents:'export * from "./flash.js"; export { ESPLoader } from "esptool-js/src/index.ts";',resolveDir:process.cwd()},
   bundle:true,format:"esm",write:false})).outputFiles[0].contents;
 const allowed = new Set(["app.js","index.html","pet.png","style.css","firmware.bin","notices.txt"]);
 const server = createServer(async (req,res)=>{
@@ -114,46 +114,80 @@ try {
   await page.exposeFunction("program",async(a,n)=>{assert.equal(a,65536);const b=await readFile("dist/firmware.bin");assert.equal(n,b.length);flash.set(b,a);writes++;});
   await page.exposeFunction("alter",()=>{corrupt=!corrupt;flash[0x8000]^=1;});
   const result=await page.evaluate(async()=>{
-    const {prepareUpdate,writeUpdate,checkImage}=await import("./tests.js");
-    const raw=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));const hex=s=>Uint8Array.from(s.match(/../g),v=>parseInt(v,16));
-    let last, data, cursor, frameSize, waitingAck, file=new Blob(), fault="";
-    const handle={getFile:async()=>file,createWritable:async()=>({write:async data=>{file=new Blob([data]);},close:async()=>{},abort:async()=>{}})};
-    const loader={chip:{readMac:async()=>"test-board"}, ESP_READ_FLASH:0xd2,
-      async checkCommand(_label, op, payload) {
-        const args=new DataView(payload.buffer,payload.byteOffset,payload.byteLength);
-        if(op!==0xd2 || payload.byteLength!==16 || args.getUint32(12,true)!==1) throw Error("Invalid read window");
-        last=[args.getUint32(0,true),args.getUint32(4,true)];
-        frameSize=args.getUint32(8,true);
-        if(frameSize<1 || frameSize>1024) throw Error("Data frame exceeds link capacity");
-        data=raw(await flashRead(...last));cursor=0;waitingAck=false;
-        return 0;
-      },
-      transport:{
-        async read() {
-          if(fault==="disconnect") throw Error("USB interrupted");
-          if(waitingAck) throw Error("Missing frame acknowledgement");
-          if(cursor===data.length) return fault==="digest" ? new Uint8Array(16) : hex(await flashMd5(...last));
-          const packet=data.subarray(cursor,cursor+frameSize);
-          cursor+=packet.length;waitingAck=true;
-          return fault==="short" ? packet.subarray(1) : packet;
-        },
-        async write(ack) {
-          if(!waitingAck || ack.length!==4 || new DataView(ack.buffer,ack.byteOffset,4).getUint32(0,true)!==cursor)
-            throw Error("Invalid frame acknowledgement");
-          waitingAck=false;
+    const {prepareUpdate,writeUpdate,checkImage,restartPet,ESPLoader,PetTransport}=await import("./tests.js");
+    // Feed actual Web Serial chunks through the pinned reader. Split each
+    // escaped delimiter across reads, including a frame spanning 4 KiB.
+    let input, readerCount=0;
+    const stream=new ReadableStream({start(controller){input=controller;}});
+    const serial={readable:{getReader(){readerCount++; return stream.getReader();}}};
+    const wire=new PetTransport(serial,false); wire.romRead=true;
+    const receiving=wire.readLoop();
+    const decoded=wire.read(1000);
+    input.enqueue(Uint8Array.of(0xc0,0xdb));
+    await new Promise(resolve=>setTimeout(resolve,5));
+    input.enqueue(Uint8Array.from([0xdc,...new Uint8Array(4092),0xdb]));
+    await new Promise(resolve=>setTimeout(resolve,5));
+    input.enqueue(Uint8Array.of(0xdd,0xc0,0xc0,0x42,0xc0));
+    const packet=await decoded, second=await wire.read(1000);
+    if(packet.length!==4094 || packet[0]!==0xc0 || packet.at(-1)!==0xdb ||
+       second.length!==1 || second[0]!==0x42 || readerCount!==1)
+      throw Error("Fragmented Web Serial frame or following packet was lost");
+    serial.readable=null;
+    input.close();
+    await receiving;
+    const resetSignals=[];
+    const bootFragments=["I (1290) pet: UI ","ready; microphone only after a tap."];
+    let released=false,flushed=false;
+    await restartPet({
+      async setSignals(dtr,rts){
+        resetSignals.push([dtr,rts]);
+        if(!rts){
+          if(!flushed) throw Error("Old input was still buffered at reset release");
+          released=true;
         }
       },
-      flashMd5sum:flashMd5,writeFlash:async opts=>{if(opts.eraseAll||opts.fileArray.length!==1)throw Error("unsafe write");await program(opts.fileArray[0].address,opts.fileArray[0].data.length);}};
+      flushInput(){flushed=true;},
+      peek(){
+        if(!released)throw Error("Boot checked before reset release");
+        return new TextEncoder().encode(bootFragments.shift()||"");
+      }
+    });
+    if(JSON.stringify(resetSignals)!=="[[false,true],[false,false]]" || bootFragments.length)
+      throw Error("Normal boot pulse and fresh UI acknowledgement required");
+    const raw=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+    let file=new Blob(), fault="";
+    const handle={getFile:async()=>file,createWritable:async()=>({write:async data=>{file=new Blob([data]);},close:async()=>{},abort:async()=>{}})};
+    let cached, cachedStart=-1;
+    const loader=Object.assign(new ESPLoader({transport:{getInfo:()=> "fixture"},baudrate:115200}),{chip:{readMac:async()=>"test-board"},
+      async checkCommand(_label, op, payload, _checksum, expected) {
+        const args=new DataView(payload.buffer,payload.byteOffset,payload.byteLength);
+        if(op!==0x0e || payload.length!==8 || expected!==64) throw Error("Invalid ROM read");
+        const addr=args.getUint32(0,true), size=args.getUint32(4,true);
+        if(size<1 || size>64) throw Error("Unbounded ROM read");
+        if(fault==="disconnect") throw Error("USB interrupted");
+        if(fault==="short" || fault==="once"){
+          if(fault==="once")fault="wrongByteOnce";
+          return new Uint8Array(17);
+        }
+        const start=Math.floor(addr/262144)*262144;
+        if(start!==cachedStart){cached=raw(await flashRead(start,262144));cachedStart=start;}
+        const packet=new Uint8Array(64);
+        packet.set(cached.subarray(addr-start,addr-start+size));
+        if(fault==="wrongByteOnce"){packet[0]^=1;fault="";}
+        return packet;
+      },
+      transport:{async drainInput(){}},
+      flashMd5sum:async(a,n)=>fault==="digest"?"0".repeat(32):flashMd5(a,n),writeFlash:async opts=>{if(opts.eraseAll||opts.fileArray.length!==1)throw Error("unsafe write");await program(opts.fileArray[0].address,opts.fileArray[0].data.length);}});
     const device={loader,revision:2,mac:"test-board"};
     const expectFailure=async f=>{try{await f();return false;}catch{return true;}};
     const bad=await expectFailure(()=>checkImage(new Uint8Array(256),2,true));
     const transportFailures=[];
     for(fault of ["disconnect","short","digest"]) transportFailures.push(await expectFailure(()=>prepareUpdate(device,handle,()=>{})));
     fault="";
-    await alter();const tableRefused=await expectFailure(()=>prepareUpdate(device,handle,()=>{}));await alter();
+    cachedStart=-1;await alter();const tableRefused=await expectFailure(()=>prepareUpdate(device,handle,()=>{}));await alter();
     const broken={...handle,getFile:async()=>new Blob()};
     const diskRefused=await expectFailure(()=>prepareUpdate(device,broken,()=>{}));
-    file=new Blob();
+    file=new Blob();fault="once";cachedStart=-1;
     const plan=await prepareUpdate(device,handle,()=>{});await writeUpdate(device,plan,()=>{});
     const replayRefused=await expectFailure(()=>writeUpdate(device,plan,()=>{}));
     return [bad,...transportFailures,tableRefused,diskRefused,file.size,plan.installed.version,replayRefused];
