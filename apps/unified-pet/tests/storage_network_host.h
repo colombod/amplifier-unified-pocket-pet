@@ -4,9 +4,15 @@
 typedef unsigned EventBits_t;
 static int state_lock,events,commands;
 static bool credentials_present;
+static esp_err_t profiles_load_error;
+static wifi_profiles_t profiles;
 static network_status_t state;
 static char token[33];
-typedef struct {int kind;char ssid[33],password[65],key[256];} command_t;
+enum {SELECT_SAVED_WIFI=5};
+typedef struct {int kind;bool keep_password,require_known;char ssid[33],password[64],key[256];} command_t;
+static command_t queued;
+static bool queue_full;
+static int enqueue(const command_t *cmd){if(queue_full)return 0;queued=*cmd;return 1;}
 typedef struct {int unused;} esp_netif_t;
 typedef struct {int unused;} wifi_init_config_t;
 typedef struct {
@@ -73,8 +79,14 @@ static int esp_wifi_scan_get_ap_records(uint16_t *count,wifi_ap_record_t *out){
 static int station_scan_method=-1,station_sort_method=-1;
 /* Every station configuration applied, in order: pinned or not, and to what. */
 static struct {bool pinned;unsigned char bssid[6],channel;} station_history[8];static unsigned station_history_n;
+static wifi_ap_record_t associated_ap;
+static bool stale_ip;
+static int esp_wifi_sta_get_ap_info(wifi_ap_record_t *ap){
+ *ap=associated_ap;if(stale_ip)strcpy((char *)ap->ssid,"previous AP");return ESP_OK;
+}
 static int esp_wifi_set_config(int iface,const wifi_config_t *cfg){
  if(iface==WIFI_IF_STA){
+  memcpy(associated_ap.ssid,cfg->sta.ssid,sizeof(associated_ap.ssid));
   station_scan_method=cfg->sta.scan_method;station_sort_method=cfg->sta.sort_method;
   assert(station_history_n<8);
   station_history[station_history_n].pinned=cfg->sta.bssid_set;station_history[station_history_n].channel=cfg->sta.channel;

@@ -30,6 +30,7 @@
 #include "esp_timer.h"
 #include "setup_tailscale.h"
 #include "setup_storage.h"
+#include "wifi_profiles.h"
 
 #define IP_READY BIT0
 #define LINK_LOST BIT1
@@ -45,7 +46,15 @@ static QueueHandle_t commands;
 static httpd_handle_t server;
 static pet_store_t storage;
 static char token[33];
-static bool credentials_present;
+static atomic_bool credentials_present;
+static esp_err_t profiles_load_error;
+static wifi_profiles_t profiles; /* state_lock protects changes and all readers */
+void network_wifi_list(network_wifi_list_t *out) {
+    xSemaphoreTake(state_lock,portMAX_DELAY);
+    out->count=profiles.count;
+    for(unsigned i=0;i<profiles.count;i++)memcpy(out->names[i],profiles.entries[i].ssid,33);
+    xSemaphoreGive(state_lock);
+}
 static atomic_uint bridge_generation;
 unsigned network_bridge_generation(void){return atomic_load(&bridge_generation);}
 esp_err_t network_attention_credentials(setup_bridge_t *cfg,char *token_out,size_t cap) {
@@ -71,7 +80,8 @@ static uint32_t setup_activity_at;
 static uint32_t now_ms(void){return (uint32_t)(esp_timer_get_time()/1000);}
 extern const unsigned char setup_html_start[] asm("_binary_setup_html_start");
 extern const unsigned char setup_html_end[] asm("_binary_setup_html_end");
-typedef struct { int kind; char ssid[33], password[64], key[256]; } command_t;
+enum { SELECT_SAVED_WIFI=5 };
+typedef struct { int kind; bool keep_password,require_known; char ssid[33], password[64], key[256]; } command_t;
 static power_gate_t activity;
 bool network_activity_begin(void) {return power_activity_begin(&activity);}
 void network_activity_end(void) {power_activity_end(&activity);}
@@ -83,6 +93,47 @@ static BaseType_t enqueue(const command_t *cmd) {
     BaseType_t queued=xQueueSend(commands,cmd,0);
     if(queued!=pdTRUE)network_activity_end();
     return queued;
+}
+/* Resolve and reserve under the same lock as background retry and pause. */
+static esp_err_t queue_join(command_t *cmd) {
+    xSemaphoreTake(state_lock,portMAX_DELAY);
+    esp_err_t err=ESP_OK;
+    unsigned i=wifi_profile_index(&profiles,cmd->ssid);
+    if(state.joining || state.setup_paused)err=ESP_ERR_INVALID_STATE;
+    else if(profiles_load_error!=ESP_OK)err=profiles_load_error;
+    else if((cmd->kind==SELECT_SAVED_WIFI || cmd->require_known) && i==profiles.count)err=ESP_ERR_NVS_NOT_FOUND;
+    else if(cmd->kind==SELECT_SAVED_WIFI && state.connected && !strcmp(state.ssid,cmd->ssid) && i==0 && !state.setup) {
+        state.switch_result=WIFI_SWITCH_IDLE;
+    } else {
+        if(cmd->kind!=SELECT_SAVED_WIFI && cmd->keep_password && i<profiles.count)
+            err=wifi_profile_password(&storage,&profiles.entries[i],cmd->password);
+        if(err==ESP_OK && enqueue(cmd)!=pdTRUE)err=ESP_ERR_TIMEOUT;
+        if(err==ESP_OK) {
+            state.joining=true;state.switch_result=WIFI_SWITCH_IDLE;
+            if(cmd->kind!=SELECT_SAVED_WIFI){state.configure_generation++;state.settings_saved=false;}
+            strlcpy(state.message,"Connecting to your Wi-Fi...",sizeof(state.message));
+        }
+    }
+    xSemaphoreGive(state_lock);
+    return err;
+}
+esp_err_t network_select_wifi(const char *ssid) {
+    if(!ssid || !ssid[0] || strlen(ssid)>32)return ESP_ERR_INVALID_ARG;
+    command_t cmd={.kind=SELECT_SAVED_WIFI,.keep_password=true};
+    strlcpy(cmd.ssid,ssid,sizeof(cmd.ssid));
+    esp_err_t err=queue_join(&cmd);
+    memset(&cmd,0,sizeof(cmd));
+    return err;
+}
+static bool preferred_command(command_t *cmd) {
+    xSemaphoreTake(state_lock,portMAX_DELAY);
+    bool ok=profiles.count>0;
+    if(ok) {
+        strlcpy(cmd->ssid,profiles.entries[0].ssid,sizeof(cmd->ssid));
+        ok=wifi_profile_password(&storage,&profiles.entries[0],cmd->password)==ESP_OK;
+    }
+    xSemaphoreGive(state_lock);
+    return ok;
 }
 static void message(const char *text) {
     xSemaphoreTake(state_lock,portMAX_DELAY);
@@ -220,10 +271,11 @@ static cJSON *setup_status(bool phone) {
     cJSON_AddNumberToObject(o,"configure_generation",s.configure_generation);
     cJSON_AddNumberToObject(o,"rssi",s.rssi);
     cJSON_AddStringToObject(o,"ssid",s.ssid);
-    char saved_ssid[33]={0};
-    size_t capacity=sizeof(saved_ssid);
-    if(pet_store_get_str(&storage,"ssid",saved_ssid,&capacity)==ESP_OK)
-        cJSON_AddStringToObject(o,"saved_ssid",saved_ssid);
+    network_wifi_list_t known;
+    network_wifi_list(&known);
+    cJSON *names=cJSON_AddArrayToObject(o,"saved_networks");
+    if(names)for(unsigned i=0;i<known.count;i++)cJSON_AddItemToArray(names,cJSON_CreateString(known.names[i]));
+    if(known.count)cJSON_AddStringToObject(o,"saved_ssid",known.names[0]);
     cJSON_AddStringToObject(o,"message",s.message);
     if(phone)cJSON_AddStringToObject(o,"token",token);
     setup_unified_target_t target;
@@ -300,6 +352,39 @@ static esp_err_t scan_get(httpd_req_t *req) {
     if(out.error)return httpd_resp_send_err(req,out.code,out.error);
     return json_reply(req,out.value);
 }
+/* Manual and automatic joins reserve state.joining under this same lock.
+ * Keep the existing radio connection if its entry is removed. An empty
+ * persisted table shadows the old single-network fallback across reboots. */
+static esp_err_t forget_wifi(const char *ssid) {
+    xSemaphoreTake(state_lock,portMAX_DELAY);
+    unsigned i=wifi_profile_index(&profiles,ssid);
+    esp_err_t err=profiles_load_error;
+    if(state.joining || state.setup_paused)err=ESP_ERR_INVALID_STATE;
+    if(err==ESP_OK && i==profiles.count)err=ESP_ERR_NVS_NOT_FOUND;
+    if(err==ESP_OK) {
+        wifi_profiles_t next=profiles;
+        next.count--;
+        memmove(next.entries+i,next.entries+i+1,(next.count-i)*sizeof(*next.entries));
+        memset(next.entries+next.count,0,sizeof(*next.entries));
+        err=nvs_set_blob(storage.own,"wifi_profiles",&next,sizeof(next));
+        if(err==ESP_OK) {
+            err=nvs_commit(storage.own);
+            if(err!=ESP_OK) {
+                esp_err_t rollback=nvs_set_blob(storage.own,"wifi_profiles",&profiles,sizeof(profiles));
+                if(rollback==ESP_OK)rollback=nvs_commit(storage.own);
+                if(rollback!=ESP_OK)profiles_load_error=rollback;
+            }
+        }
+        if(err==ESP_OK) {
+            profiles=next;
+            credentials_present=next.count>0;
+            refresh_bridge_mode();
+        }
+        memset(&next,0,sizeof(next));
+    }
+    xSemaphoreGive(state_lock);
+    return err;
+}
 static esp_err_t apply_settings(setup_reply_t *reply_out,cJSON *json) {
     if(!json)return setup_error(reply_out,HTTPD_400_BAD_REQUEST,"Invalid setup JSON");
     cJSON *action=cJSON_GetObjectItemCaseSensitive(json,"action");
@@ -307,6 +392,21 @@ static esp_err_t apply_settings(setup_reply_t *reply_out,cJSON *json) {
     for(cJSON *i=json->child;i;i=i->next)if(i->string&&!strcmp(i->string,"action"))actions++;
     if(actions>1){cJSON_Delete(json);return setup_error(reply_out,HTTPD_400_BAD_REQUEST,"Duplicate setup action");}
     if(action) {
+        if(cJSON_IsString(action) && (!strcmp(action->valuestring,"wifi_select") || !strcmp(action->valuestring,"wifi_forget"))) {
+            const cJSON *name=cJSON_GetObjectItemCaseSensitive(json,"ssid");
+            bool valid=cJSON_GetArraySize(json)==2 && cJSON_IsString(name) && name->valuestring[0] && strlen(name->valuestring)<=32;
+            if(!valid){cJSON_Delete(json);return setup_error(reply_out,HTTPD_400_BAD_REQUEST,"Choose a saved network");}
+            bool forget=!strcmp(action->valuestring,"wifi_forget");
+            command_t cmd={.kind=1,.keep_password=true,.require_known=true};
+            strlcpy(cmd.ssid,name->valuestring,sizeof(cmd.ssid));
+            cJSON_Delete(json);
+            esp_err_t err=forget?forget_wifi(cmd.ssid):queue_join(&cmd);
+            memset(&cmd,0,sizeof(cmd));
+            if(err!=ESP_OK)return setup_error(reply_out,HTTPD_400_BAD_REQUEST,"Saved network unavailable or busy. Refresh and try again.");
+            cJSON *reply=cJSON_CreateObject();
+            cJSON_AddBoolToObject(reply,forget?"removed":"joining",true);
+            return setup_result(reply_out,reply);
+        }
         if(cJSON_IsString(action)&&!strcmp(action->valuestring,"wake_phrase")) {
             cJSON *value=cJSON_GetObjectItemCaseSensitive(json,"enabled");
             bool valid=cJSON_IsBool(value)&&json->child&&json->child->next&&!json->child->next->next;
@@ -373,16 +473,10 @@ static esp_err_t apply_settings(setup_reply_t *reply_out,cJSON *json) {
     strlcpy(cmd.ssid,ssid->valuestring,sizeof(cmd.ssid)); strlcpy(cmd.password,pass->valuestring,sizeof(cmd.password)); strlcpy(cmd.key,key->valuestring,sizeof(cmd.key));
     /* Wipe the parsed secret strings before returning their allocations. */
     memset(pass->valuestring,0,strlen(pass->valuestring)); memset(key->valuestring,0,strlen(key->valuestring)); cJSON_Delete(json);
-    if(!cmd.password[0] && pet_store_keep_wifi_password(&storage,cmd.ssid,cmd.password,sizeof(cmd.password))!=ESP_OK) {
-        memset(&cmd,0,sizeof(cmd));
-        return setup_error(reply_out,HTTPD_500_INTERNAL_SERVER_ERROR,"Could not read saved Wi-Fi settings");
-    }
-    xSemaphoreTake(state_lock,portMAX_DELAY);state.joining=true;state.settings_saved=false;state.configure_generation++;xSemaphoreGive(state_lock);
-    message("Settings received. Connecting to Wi-Fi...");
-    ESP_LOGI("pet_net","Configuration request accepted");
-    BaseType_t queued=enqueue(&cmd); memset(&cmd,0,sizeof(cmd));
-    if(queued!=pdTRUE) {xSemaphoreTake(state_lock,portMAX_DELAY);state.joining=false;xSemaphoreGive(state_lock);}
-    if(queued!=pdTRUE) return setup_error(reply_out,HTTPD_500_INTERNAL_SERVER_ERROR,"Busy; try again");
+    cmd.keep_password=!cmd.password[0];
+    esp_err_t err=queue_join(&cmd);
+    memset(&cmd,0,sizeof(cmd));
+    if(err!=ESP_OK)return setup_error(reply_out,HTTPD_500_INTERNAL_SERVER_ERROR,"Could not start Wi-Fi connection. Try again.");
     return setup_result(reply_out,cJSON_CreateObject());
 }
 static void submit_settings(setup_reply_t *out,cJSON *json) {
@@ -577,20 +671,42 @@ static bool join_network(const command_t *cmd,bool save) {
         xEventGroupClearBits(events,IP_READY|LINK_LOST);
         if(esp_wifi_connect()!=ESP_OK) break;
         EventBits_t bits=xEventGroupWaitBits(events,IP_READY|LINK_LOST,pdFALSE,pdFALSE,pdMS_TO_TICKS(12000));
-        ok=(bits&IP_READY)!=0;
+        wifi_ap_record_t associated;
+        ok=(bits&IP_READY) && esp_wifi_sta_get_ap_info(&associated)==ESP_OK &&
+            !strncmp((const char *)associated.ssid,cmd->ssid,sizeof(associated.ssid));
         if(!ok) {esp_wifi_disconnect();vTaskDelay(pdMS_TO_TICKS(500));}
     }
     if(ok && save) {
-        esp_err_t err=nvs_set_str(storage.own,"ssid",cmd->ssid);
-        if(err==ESP_OK) err=nvs_set_str(storage.own,"password",cmd->password);
-        if(err==ESP_OK && cmd->key[0]) err=nvs_set_str(storage.own,"api_key",cmd->key);
-        if(err==ESP_OK) err=nvs_commit(storage.own);
+        /* Only the network worker writes the table. Publish after the commit. */
+        wifi_profiles_t next=profiles;
+        wifi_profiles_promote(&next,cmd->ssid,cmd->password,cmd->keep_password);
+        bool changed=memcmp(&next,&profiles,sizeof(next))!=0;
+        esp_err_t err=ESP_OK;
+        if(cmd->key[0])err=nvs_set_str(storage.own,"api_key",cmd->key);
+        if(err==ESP_OK && changed)err=nvs_set_blob(storage.own,"wifi_profiles",&next,sizeof(next));
+        if(err==ESP_OK && (changed || cmd->key[0])) {
+            err=nvs_commit(storage.own);
+            if(err!=ESP_OK && changed) {
+                esp_err_t rollback=nvs_set_blob(storage.own,"wifi_profiles",&profiles,sizeof(profiles));
+                if(rollback==ESP_OK)rollback=nvs_commit(storage.own);
+                if(rollback!=ESP_OK) {
+                    xSemaphoreTake(state_lock,portMAX_DELAY);profiles_load_error=rollback;xSemaphoreGive(state_lock);
+                }
+            }
+        }
+        xSemaphoreTake(state_lock,portMAX_DELAY);
+        if(err==ESP_OK){profiles=next;credentials_present=true;}
+        else {
+            state.settings_saved=false;
+            if(cmd->kind==SELECT_SAVED_WIFI)state.switch_result=WIFI_SWITCH_UNSAVED;
+        }
+        xSemaphoreGive(state_lock);
+        memset(&next,0,sizeof(next));
         if(err!=ESP_OK) {
             char info[96];snprintf(info,sizeof(info),"Wi-Fi connected; saving failed (%s). Keep setup open and retry.",esp_err_to_name(err));message(info);
             ESP_LOGE("pet_net","Credential save failed: %s",esp_err_to_name(err));open_ap();
         }
         else {
-            credentials_present=true;
             ESP_LOGI("pet_net","Settings committed");
             xSemaphoreTake(state_lock,portMAX_DELAY); if(cmd->key[0]) state.key_saved=true;refresh_bridge_mode(); xSemaphoreGive(state_lock);
             message("Connected! Your settings are saved.");
@@ -599,9 +715,27 @@ static bool join_network(const command_t *cmd,bool save) {
         xSemaphoreTake(state_lock,portMAX_DELAY);refresh_bridge_mode();xSemaphoreGive(state_lock);
         message("Wi-Fi connected");
     }
+    else if(cmd->kind==SELECT_SAVED_WIFI)message("Network unavailable. Keeping previous Wi-Fi preference.");
     else { message("Could not connect. Check password or use a 2.4 GHz network."); open_ap(); }
-    xSemaphoreTake(state_lock,portMAX_DELAY); state.joining=false; state.connected=ok; xSemaphoreGive(state_lock);
+    xSemaphoreTake(state_lock,portMAX_DELAY);
+    if(!ok && cmd->kind==SELECT_SAVED_WIFI)state.switch_result=WIFI_SWITCH_UNAVAILABLE;
+    state.joining=false;state.connected=ok;
+    xSemaphoreGive(state_lock);
     return ok;
+}
+/* The display task queues only a name. Resolve private credentials here, on
+ * the worker, before disconnecting the station from the current network. */
+static bool join_requested_network(command_t *cmd) {
+    if(cmd->kind==SELECT_SAVED_WIFI) {
+        unsigned i=wifi_profile_index(&profiles,cmd->ssid);
+        if(i==profiles.count || wifi_profile_password(&storage,&profiles.entries[i],cmd->password)!=ESP_OK) {
+            xSemaphoreTake(state_lock,portMAX_DELAY);
+            state.joining=false;state.switch_result=WIFI_SWITCH_READ_FAILED;
+            xSemaphoreGive(state_lock);
+            return false;
+        }
+    }
+    return join_network(cmd,true);
 }
 /* The access point the station is associated with, as the station itself
  * reports it once a second: its signal and its name. The name shown is never
@@ -617,8 +751,15 @@ static void refresh_station(bool connected) {
 static void worker(void *arg) {
     network_retry_t retry={0};
     if(credentials_present) {
-        command_t cmd={.kind=1};size_t n=sizeof(cmd.ssid);pet_store_get_str(&storage,"ssid",cmd.ssid,&n);n=sizeof(cmd.password);pet_store_get_str(&storage,"password",cmd.password,&n);
-        bool ok=join_network(&cmd,false);memset(&cmd,0,sizeof(cmd));if(!ok)network_retry_failed(&retry,now_ms());
+        command_t cmd={.kind=1};
+        bool ok=false;
+        if(preferred_command(&cmd))ok=join_network(&cmd,false);
+        else {
+            xSemaphoreTake(state_lock,portMAX_DELAY);state.joining=false;xSemaphoreGive(state_lock);
+            open_ap();
+        }
+        memset(&cmd,0,sizeof(cmd));
+        if(!ok)network_retry_failed(&retry,now_ms());
     }
     network_activity_end(); /* boot reservation, established by network_init */
     for(;;) {
@@ -646,11 +787,19 @@ static void worker(void *arg) {
             }
             else if(state.setup_paused) { /* queued UI commands remain fenced */ }
             else if(cmd.kind==0) {xSemaphoreTake(state_lock,portMAX_DELAY);setup_activity_seen=true;setup_activity_at=now_ms();xSemaphoreGive(state_lock);open_ap();}
-            else if(cmd.kind==1) {
+            else if(cmd.kind==1 || cmd.kind==SELECT_SAVED_WIFI) {
                 /* Allow HTTP ACK/TCP delivery before AP+STA channel switching. */
-                vTaskDelay(pdMS_TO_TICKS(1000));
-                open_ap();bool ok=join_network(&cmd,true);
+                if(cmd.kind==1){vTaskDelay(pdMS_TO_TICKS(1000));open_ap();}
+                bool ok=join_requested_network(&cmd);
                 if(ok)network_retry_reset(&retry);else network_retry_failed(&retry,now_ms());
+                if(ok && cmd.kind==SELECT_SAVED_WIFI) {
+                    network_status_t current;network_snapshot(&current);
+                    if(current.setup && !current.joining && current.settings_saved && esp_wifi_set_mode(WIFI_MODE_STA)==ESP_OK) {
+                        xSemaphoreTake(state_lock,portMAX_DELAY);
+                        state.setup=false;setup_activity_seen=false;
+                        xSemaphoreGive(state_lock);
+                    }
+                }
             }
             else if(cmd.kind==2) {
                 vTaskDelay(pdMS_TO_TICKS(1800));
@@ -676,11 +825,9 @@ static void worker(void *arg) {
             if(due)state.joining=true;
             xSemaphoreGive(state_lock);
             if(due) {
-                command_t saved={.kind=1};size_t n=sizeof(saved.ssid);
-                esp_err_t err=pet_store_get_str(&storage,"ssid",saved.ssid,&n);n=sizeof(saved.password);
-                if(err==ESP_OK)err=pet_store_get_str(&storage,"password",saved.password,&n);
+                command_t saved={.kind=1};
                 ESP_LOGI("pet_net","Retrying saved network; backoff_ms=%u",(unsigned)retry.delay_ms);
-                bool ok=false;if(err==ESP_OK)ok=join_network(&saved,false);
+                bool ok=false;if(preferred_command(&saved))ok=join_network(&saved,false);
                 else{xSemaphoreTake(state_lock,portMAX_DELAY);state.joining=false;xSemaphoreGive(state_lock);open_ap();}
                 memset(&saved,0,sizeof(saved));
                 if(ok)network_retry_reset(&retry);else network_retry_failed(&retry,now_ms());
@@ -697,9 +844,16 @@ void network_init(void) {
     assert(state_lock&&events&&commands);
     ESP_ERROR_CHECK(pet_store_open(&storage,"pet_setup"));
     ESP_ERROR_CHECK(pet_store_tailscale_status(&storage,&state.tailscale_key_saved));
-    size_t n=0;esp_err_t loaded=pet_store_get_str(&storage,"ssid",NULL,&n);
-    if(loaded!=ESP_OK&&loaded!=ESP_ERR_NVS_NOT_FOUND)ESP_ERROR_CHECK(loaded);
-    credentials_present=loaded==ESP_OK&&n>1;
+    size_t n=0;
+    esp_err_t loaded=wifi_profiles_load(&storage,&profiles);
+    profiles_load_error=loaded;
+    if(loaded!=ESP_OK) {
+        ESP_LOGE("pet_net","Saved Wi-Fi profiles could not be loaded: %s",esp_err_to_name(loaded));
+        memset(&profiles,0,sizeof(profiles));
+        profiles.version=1;
+    }
+    credentials_present=profiles.count>0;
+    state.joining=credentials_present;
     refresh_bridge_mode();
     /* Bridge mode and malformed bridge state never read a provider credential. */
     if(state.bridge_valid&&!state.bridge_enabled) {

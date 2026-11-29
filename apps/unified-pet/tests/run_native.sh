@@ -42,6 +42,7 @@ done
 sh tests/run_attention.sh "$out/inbox"
 sh tests/run_usb_setup.sh "$out/usb-setup"
 sh tests/run_storage.sh "$out/storage"
+python3 -B tests/run_wifi_picker.py "$out/wifi-picker"
 sh tests/run_wifi_name.sh "$out/wifi-name"
 for name in setup_bridge bridge_protocol; do
   cc -Wall -Wextra -Werror -g -fsanitize=address,undefined -fno-omit-frame-pointer \

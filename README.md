@@ -19,6 +19,16 @@
 
 The browser updater accepts recognized 0.3.21, 0.3.22 and 0.3.23 images on a provisioned V2. The live Pages installer was verified in desktop Edge on a physical V2 pet upgrading from 0.3.21 to 0.3.24, including a full 16 MiB backup, application readback, touchscreen navigation, Wi-Fi reconnection and saved settings. [Step-by-step guide](web-setup/README.md)
 
+### Switch between home Wi-Fi and a hotspot
+
+In the development firmware, open **Settings → Saved Wi-Fi** and tap the network name. If the phone setup QR code is already on screen, tap **Back / Done** to reach the gear. The released 0.3.24 firmware has the single-network setup.
+
+To add your hotspot the first time, enable it on the phone and use **USB settings** in Edge on your laptop to enter its network name and password. The phone can keep providing the hotspot throughout setup. Once the pet connects, both the hotspot and the old home network appear in **Saved Wi-Fi**. The pet remembers up to four networks. Adding a fifth replaces the least recently used one.
+
+Phone and USB setup also show **Saved Wi-Fi**. Choose an entry to reconnect or remove it from the list. The first entry is the boot preference. Removing the current network keeps the radio connected until the link drops.
+
+The connection line shows which network the radio joined. A successful selection also chooses the network for the next boot. If the selected network is unavailable, the previous preference remains available for reconnection.
+
 ## How it works
 
 1. **The pet** is a Waveshare ESP32-S3 board with a touchscreen, microphone, and speaker. Tap the mic to start a call over Wi-Fi.

@@ -24,7 +24,7 @@ try {
   const page=await browser.newPage({viewport:{width:390,height:844}});
   const errors=[];page.on("pageerror",e=>errors.push(e.message));
   await page.addInitScript(()=>{
-    let wake=false,ssid="pet Wi-Fi",generation=0;
+    let wake=false,ssid="pet Wi-Fi",generation=0,known=["pet Wi-Fi","Hotspot"];
     window.framesReceived=[];
     const makePort=(code,last) => {
       let controller;
@@ -38,11 +38,13 @@ try {
           const identity=m[3]==="identify" && m[2]==="-" && !window.legacy;
           const ok=identity || m[2]==="test-pet" && code==="CAFE";
           if (ok && body?.action==="wake_phrase") wake=body.enabled;
-          if (ok && body?.ssid) {ssid=body.ssid;generation++;}
+          if (ok && body?.action==="wifi_forget") known=known.filter(name=>name!==body.ssid);
+          else if (ok && body?.ssid) {ssid=body.ssid;known=[ssid,...known.filter(name=>name!==ssid)];generation++;}
           const msg=identity?{board:"pocket-pet-amoled-1.8-v2",setup_name:"Amplifier-Assistant-"+code+"-Setup",mac:"22:33:44:55:66:"+last,firmware_version:"setup-test"}:
-            m[3]==="status"?{firmware_version:"setup-test",ssid,saved_ssid:ssid,configure_generation:generation,connected:true,
+            m[3]==="status"?{firmware_version:"setup-test",ssid,saved_ssid:ssid,saved_networks:window.legacy?undefined:known,configure_generation:generation,connected:true,
               settings_saved:true,message:"Ready",wifi_scan_supported:!window.legacy,wake_trained:true,wake_enabled:wake}:
             m[3]==="networks"?[{ssid:"Café"},{ssid:"Office",enterprise:true}]:
+            body?.action==="wifi_select"?{joining:true}:body?.action==="wifi_forget"?{removed:true}:
             body?.action==="wake_phrase"?{wake_enabled:wake}:
             body?.action==="bridge_gateway"?{bridge_saved:true,bridge_token_saved:true}:
             body?.action==="tailscale_key"?{tailscale_key_saved:true}:
@@ -69,13 +71,23 @@ try {
   await page.fill("#pair","wrong-pin");await page.click("#usePet");await page.waitForFunction(()=>document.querySelector("#usbStatus").textContent.includes("Pairing refused"));
   await page.fill("#pair","test-pet");await page.click("#usePet");await page.waitForSelector("#settings:enabled");
   assert.equal(await page.inputValue('[name=ssid]'),"pet Wi-Fi");
+  assert.equal(await page.locator("#saved-networks option").count(),2);
+  await page.selectOption("#saved-networks","Hotspot");
+  await page.click("#saved-connect");
+  await page.waitForFunction(()=>document.querySelector("#petNetwork").textContent==="Hotspot");
+  await page.selectOption("#saved-networks","pet Wi-Fi");
+  page.once("dialog",dialog=>dialog.dismiss());await page.click("#saved-remove");
+  assert.equal(await page.locator("#saved-networks option").count(),2);
+  page.once("dialog",dialog=>dialog.accept());await page.click("#saved-remove");
+  await page.waitForFunction(()=>document.querySelector("#saved-networks").options.length===1);
+  assert.equal(await page.locator("#saved-networks").inputValue(),"Hotspot");
   await page.getByText("Wake phrase",{exact:true}).click();await page.click("#wake-switch");
   await page.waitForFunction(()=>document.querySelector("#wake-switch").textContent==="Disable wake phrase");
   await page.click("#scan");await page.selectOption("#networks","Café");
   assert(await page.locator('#networks option[value=Office]').isDisabled());
   assert.equal(await page.inputValue('[name=ssid]'),"Café");await page.click("#wifi button[type=submit], #wifi button:not([type])");
   await page.waitForFunction(()=>document.querySelector("#wifiResult").textContent.includes("Wi-Fi settings saved"));
-  assert.equal(await page.evaluate(()=>framesReceived.filter(f=>f.body?.ssid).length),1);
+  assert.equal(await page.evaluate(()=>framesReceived.filter(f=>f.body?.ssid && !f.body.action).length),1);
   await page.getByText("Tailscale enrollment key",{exact:true}).click();
   await page.fill("#tailscale-key","synthetic-key");await page.click("#save-tailscale");
   await page.waitForFunction(()=>document.querySelector("#tailscale-key").value==="");
@@ -102,6 +114,9 @@ try {
   await page.getByRole("button",{name:"Use the reconnected pet"}).click();
   await page.fill("#pair","test-pet");await page.click("#usePet");await page.waitForSelector("#settings:enabled");
   assert.equal(await page.locator("#wifiScan").isVisible(),false);
+  assert.equal(await page.locator("#saved-limit").isVisible(),true);
+  assert.equal(await page.locator("#saved-connect").isVisible(),false);
+  assert.equal(await page.locator("#saved-networks option").count(),1);
   await page.click("#disconnect");
   await page.getByRole("button",{name:"Firmware",exact:true}).click();assert.equal(await page.isDisabled("#flash"),true);
   // The simulated flash contains only public release bytes, a public partition table, and generated canaries.
