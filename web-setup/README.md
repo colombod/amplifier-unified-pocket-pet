@@ -1,5 +1,7 @@
 # Set up your Pocket Pet · preview 0.3.24
 
+**Unofficial experiment for Amplifier Unified.** Pocket Pet is independently maintained. Amplifier Unified does not provide official support for this device.
+
 [**Open the USB installer**](https://colombod.github.io/amplifier-unified-pocket-pet/#firmware) · [**Configure over USB**](https://colombod.github.io/amplifier-unified-pocket-pet/#usb) · [**Release files**](https://github.com/colombod/amplifier-unified-pocket-pet/releases/tag/v0.3.24-setup-preview)
 
 Use a Waveshare ESP32-S3-Touch-AMOLED-1.8 **V2**, a USB data cable, and desktop Chrome or Edge. The web app updates a configured pet with a recognized image. For a board running its factory demo, use the [first-install guide](../docs/team-prototype.md#first-install-on-a-new-board).

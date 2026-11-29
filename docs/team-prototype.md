@@ -1,5 +1,7 @@
 # Pocket assistant: teammate LAN preview setup
 
+**Unofficial experiment for Amplifier Unified.** Pocket Pet is independently maintained. Amplifier Unified does not provide official support for this device.
+
 For a pet already running Pocket firmware, start with the [browser installer](https://colombod.github.io/amplifier-unified-pocket-pet/#firmware) and [0.3.24 setup guide](../web-setup/README.md). This longer guide covers factory boards, source builds, and pairing a Linux gateway to a Unified chat. Keep the firmware and gateway on the same release for wake phrases and silent replies.
 
 ## Start here

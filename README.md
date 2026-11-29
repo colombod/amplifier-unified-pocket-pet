@@ -1,4 +1,6 @@
-# Amplifier Assistant — Pocket Pet for Amplifier Unified
+# Pocket Pet for Amplifier Unified
+
+**Unofficial experiment for Amplifier Unified.** Pocket Pet is independently maintained. Amplifier Unified does not provide official support for this device.
 
 **A pocket-sized voice companion for the work you already do in Amplifier Unified.** Tap the mic, ask your Unified chat a question, and hear the answer from the pet without opening your laptop.
 

@@ -1,5 +1,7 @@
 # Amplifier Assistant firmware user manual
 
+**Unofficial experiment for Amplifier Unified.** Pocket Pet is independently maintained. Amplifier Unified does not provide official support for this device.
+
 Use this manual for the pet’s controls and the values requested by its setup screen. The phone illustrations show the 0.3.21 interface. For preview **0.3.24**, start with the [phone and USB setup guide](../web-setup/README.md), [open the installer](https://colombod.github.io/amplifier-unified-pocket-pet/#firmware), or learn how to [teach a wake phrase](wake-and-attention.md). The [setup and build guide](team-prototype.md#start-here) covers new boards and Linux gateway pairing.
 
 In the LAN preview, the pet talks to **one selected Unified chat**, one request

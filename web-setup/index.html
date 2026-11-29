@@ -1,11 +1,19 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'">
-<title>Pocket Pet · Setup</title><link rel="icon" href="pet.png"><link rel="stylesheet" href="style.css"><script type="module" src="app.js"></script></head>
-<body><header><span class="wordmark">Amplifier <b>/</b> Pocket Pet</span><a href="https://github.com/colombod/amplifier-unified-pocket-pet">GitHub repository</a></header>
-<main><div class="intro"><div><h1>Set up your pet</h1><p>Use your phone to scan the pet’s QR code, or connect a USB data cable to configure or update it from your computer.</p><small>Waveshare ESP32-S3 Touch AMOLED 1.8 V2 · Preview 0.3.24</small></div><img src="pet.png" alt="Amplifier Assistant" width="120" height="130"></div>
+<meta name="description" content="Set up Pocket Pet, an unofficial voice companion experiment for Amplifier Unified. Configure it by phone or USB, or install preview firmware on a Waveshare V2 pet.">
+<title>Pocket Pet setup · Unofficial Amplifier Unified experiment</title><link rel="icon" href="pet.png"><link rel="stylesheet" href="style.css"><script type="module" src="app.js"></script></head>
+<body><header><span class="wordmark">Pocket Pet <span>/ Setup</span></span><a href="https://github.com/colombod/amplifier-unified-pocket-pet">GitHub repository</a></header>
+<main><div class="intro">
+  <div class="intro-copy"><p class="project-status">Unofficial experiment</p><h1>Pocket Pet</h1>
+    <p class="lead">Talk to your Amplifier Unified chat from a pocket-sized voice companion.</p>
+    <p class="support">Pocket Pet is independently maintained. Amplifier Unified does not provide official support for this device.</p>
+  </div>
+  <div class="pet-art"><img src="pet.png" alt="" width="120" height="130"></div>
+  <div class="hardware"><span>Waveshare ESP32-S3 Touch AMOLED 1.8 V2</span><strong>Preview 0.3.24</strong></div>
+</div>
 <nav aria-label="Setup method"><button aria-pressed="true" data-view="phone">Phone setup</button><button aria-pressed="false" data-view="usb">USB settings</button><button aria-pressed="false" data-view="update">Firmware</button></nav>
-<section id="phone"><h2>Connect with your phone</h2><ol><li>On the pet, open <strong>Settings → Phone setup</strong>.</li><li>Scan the QR code on the pet with your phone camera to join its setup Wi-Fi. You can also join using the displayed network name and password. Stay connected if your phone reports no internet.</li><li>Open the local setup page, save your settings and choose <strong>Done</strong> when the pet confirms the connection.</li></ol><a class="primary" href="http://192.168.4.1/" rel="noreferrer">Open pet setup</a><p class="hint">The setup page lives on the pet at 192.168.4.1.</p></section>
+<section id="phone"><h2>Connect with your phone</h2><ol><li>On the pet, open <strong>Settings → Phone setup</strong>.</li><li>Scan the QR code on the pet with your phone camera to join its setup Wi-Fi. You can also join using the displayed network name and password. Stay connected if your phone reports no internet.</li><li>Use the button below to open the local setup page. Save your settings and choose <strong>Done</strong> when the pet confirms the connection.</li></ol><a class="primary" href="http://192.168.4.1/" rel="noreferrer">Open pet setup</a><p class="hint">The setup page lives on the pet at 192.168.4.1.</p></section>
 <section id="usb" hidden><h2>Set up over USB</h2>
 <div id="pairing"><p>Connect the pet with a USB data cable. On its screen, open <strong>Settings → Phone setup</strong> to see its device name and pairing password.</p>
 <button class="primary" id="connect">Find a pet</button>
@@ -29,9 +37,9 @@
 <div class="actions"><button class="primary" id="identify">Connect for update</button><button id="backup" disabled>Save full backup</button><button id="flash" disabled>Flash firmware</button><button id="restart" hidden>Restart and disconnect</button></div>
 <progress id="progress" max="1" value="0" hidden aria-label="Firmware operation progress"></progress><p id="flashStatus" role="status">Select your board to begin.</p>
 <details><summary>What happens after flashing?</summary><p>The installer reads the application back and checks the surrounding flash against your backup. After the restart, open <strong>Settings → Phone setup</strong> and check for <strong>0.3.24-setup-preview</strong>. Then choose USB settings to pair.</p><p>If verification fails, keep the backup and leave the pet powered. See the <a href="https://github.com/colombod/amplifier-unified-pocket-pet/blob/pages/setup-preview/web-setup/README.md#if-a-step-stops">recovery guidance</a> before trying another write.</p></details>
-<p class="hint">A full 16 MiB backup and normal restart have been verified in desktop Edge on the V2 pet.</p></section>
+<p class="hint">Tested on a physical V2 pet in Edge on macOS. The 0.3.21 to 0.3.24 update preserved all 15 saved pet settings. Wi-Fi reconnected and touch worked after restart.</p></section>
 </main>
 <dialog id="deviceChooser" aria-labelledby="chooseTitle"><h2 id="chooseTitle">Choose your pet</h2>
 <p id="chooseMessage" role="status"></p><div id="foundPets" class="actions"></div>
 <div class="actions"><button id="browsePorts">Choose a USB port</button><button id="cancelChooser">Cancel</button></div></dialog>
-<footer><a href="https://github.com/colombod/amplifier-unified-pocket-pet/blob/pages/setup-preview/web-setup/README.md">Setup guide</a><a href="https://github.com/colombod/amplifier-unified-pocket-pet/releases/tag/v0.3.24-setup-preview">Release notes</a><a href="./notices.txt">Licenses</a></footer></body></html>
+<footer><a href="https://github.com/colombod/amplifier-unified-pocket-pet/blob/pages/setup-preview/web-setup/README.md">Setup guide</a><a href="https://github.com/colombod/amplifier-unified-pocket-pet/releases/tag/v0.3.24-setup-preview">Release notes</a><a href="https://github.com/colombod/amplifier-unified-pocket-pet/issues">Project issues</a><a href="./notices.txt">Licenses</a></footer></body></html>
