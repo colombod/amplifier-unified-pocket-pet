@@ -123,7 +123,8 @@ async function testSetup() {
   await page.click("#disconnect");
   await page.getByRole("button",{name:"Firmware",exact:true}).click();
   if (process.argv.includes("--settings-only")) {
-    assert.match(await page.locator("#update").innerText(), /awaiting a backed-up test/);
+    assert.equal(await page.locator("#update a").getAttribute("href"),
+      "https://github.com/colombod/amplifier-unified-pocket-pet/releases/tag/v0.3.24-setup-preview");
     assert.equal(await page.locator("#identify, #backup, #flash").count(), 0);
     await assert.rejects(readFile("dist/firmware.bin"), {code:"ENOENT"});
     assert.deepEqual(errors, []);
