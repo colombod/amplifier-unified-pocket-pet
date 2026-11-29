@@ -2,7 +2,7 @@
 
 **Unofficial experiment for Amplifier Unified.** Pocket Pet is independently maintained. Amplifier Unified does not provide official support for this device.
 
-For a pet already running Pocket firmware, start with the [browser installer](https://colombod.github.io/amplifier-unified-pocket-pet/#firmware) and [0.3.24 setup guide](../web-setup/README.md). This longer guide covers factory boards, source builds, and pairing a Linux gateway to a Unified chat. Keep the firmware and gateway on the same release for wake phrases and silent replies.
+For a pet already running Pocket firmware, start with the [phone and USB setup guide](../web-setup/README.md). This longer guide covers factory boards, source builds, and pairing a Linux gateway to a Unified chat. Keep the firmware and gateway on the same release for wake phrases and silent replies.
 
 ## Start here
 
@@ -103,7 +103,7 @@ reconnect behavior.**
 
 ## 1. Obtain a matched build and preserve the board
 
-For an existing supported V2, the [browser installer](https://colombod.github.io/amplifier-unified-pocket-pet/#firmware) uses the pinned release application and verifies a full backup before the update. For a factory board, build from the release tag below and use the first-install procedure. The web archive contains the application only.
+For a factory board, build from the release tag below and follow the first-install procedure.
 
 The build requires a reachable Docker daemon (`docker info`) and a locally
 cached ESP-IDF 5.5.4 image with Pillow 11.3.0. Its explicit `--offline-cache` mode also requires

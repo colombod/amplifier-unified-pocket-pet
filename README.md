@@ -8,18 +8,15 @@
 
 <img src="assets/amplifier-assistant-preview.png" width="192" height="208" alt="Amplifier Assistant, the blue hovering mascot, from an exported RGB565 frame" />
 
-[**Open Pocket Pet setup**](https://colombod.github.io/amplifier-unified-pocket-pet/) · [**Firmware status**](https://colombod.github.io/amplifier-unified-pocket-pet/#firmware) · [GitHub release](https://github.com/colombod/amplifier-unified-pocket-pet/releases)
+[**Open Pocket Pet setup**](https://colombod.github.io/amplifier-unified-pocket-pet/)
 
 ## Try it on your pet
 
 | What you want to do | Where to start |
 | --- | --- |
-| Update a configured Waveshare AMOLED 1.8 V2 | The published firmware is 0.3.24. Use Pages for phone or USB setup. [Firmware status](https://colombod.github.io/amplifier-unified-pocket-pet/#firmware) |
 | Change Wi-Fi, a gateway token or wake settings from a laptop | Open **Settings → Phone setup** on the pet, then **Find a pet** in the web app. [USB settings](https://colombod.github.io/amplifier-unified-pocket-pet/#usb) |
 | Configure from a phone | Scan the Wi-Fi QR code on the pet, join its setup network and open **192.168.4.1**. [Phone instructions](https://colombod.github.io/amplifier-unified-pocket-pet/) |
 | Set up a factory board or a new gateway | Follow the [first-install and gateway guide](docs/team-prototype.md#start-here). |
-
-The browser updater accepts recognized 0.3.21 through 0.3.24 images on a provisioned V2. The live Pages installer was verified in desktop Edge on a physical V2 pet upgrading from 0.3.21 to 0.3.24, including a full 16 MiB backup, application readback, touchscreen navigation, Wi-Fi reconnection and saved settings. [Step-by-step guide](web-setup/README.md)
 
 ### Manage saved Wi-Fi networks
 
@@ -47,11 +44,9 @@ Teach the pet a phrase three times in **Settings → Wake phrase**. With the mat
 
 | Step | What to do |
 | --- | --- |
-| **1. Get the release** | Use the [0.3.24 preview](https://github.com/colombod/amplifier-unified-pocket-pet/releases) for the matching gateway source and browser installer. |
-| **2. Deploy the gateway** | [Set up the Linux service](bridge/deploy/README.md), [pair it with stock Unified](docs/team-prototype.md#2-prepare-unified-and-the-gateway), and select a chat. Verify the [TLS LAN listener](bridge/deploy/README.md#check-the-current-start) before making a paid call. |
-| **3. Install the firmware** | Use the [browser installer](https://colombod.github.io/amplifier-unified-pocket-pet/#firmware) on a recognized, configured pet. For a factory board use the [first-install instructions](docs/team-prototype.md#first-install-on-a-new-board). |
-| **4. Configure the pet** | Open **Settings → Phone setup** and use the QR code or the [USB settings page](https://colombod.github.io/amplifier-unified-pocket-pet/#usb). The [firmware manual](docs/firmware-manual.md) explains the gateway fields. |
-| **5. Hear a reply** | Tap the mic, wait for **Listening**, and ask: **“Ask Unified what this chat is called.”** Wait for **Accepted** and the spoken answer, then check that the request landed once in the selected chat. See the [first-call checklist](docs/team-prototype.md#first-spoken-check) if it doesn’t. |
+| **1. Deploy the gateway** | [Set up the Linux service](bridge/deploy/README.md), [pair it with stock Unified](docs/team-prototype.md#2-prepare-unified-and-the-gateway), and select a chat. Verify the [TLS LAN listener](bridge/deploy/README.md#check-the-current-start) before making a paid call. |
+| **2. Configure the pet** | Open **Settings → Phone setup** and use the QR code or the [USB settings page](https://colombod.github.io/amplifier-unified-pocket-pet/#usb). The [firmware manual](docs/firmware-manual.md) explains the gateway fields. |
+| **3. Hear a reply** | Tap the mic, wait for **Listening**, and ask: **“Ask Unified what this chat is called.”** Wait for **Accepted** and the spoken answer, then check that the request landed once in the selected chat. See the [first-call checklist](docs/team-prototype.md#first-spoken-check) if it doesn’t. |
 
 **Privacy and cost:** During a call, OpenAI processes microphone audio and the reply text used for speech. Voice and Unified model usage can incur charges. Check the actual chat for consequential details: spoken output is not guaranteed to be verbatim.
 

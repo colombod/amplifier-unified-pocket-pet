@@ -3,7 +3,11 @@ import { chooseDevice, readIdentity } from "./device-picker.js";
 import { openUpdater, prepareUpdate, restartPet, writeUpdate } from "./flash.js";
 const $ = id => document.getElementById(id);
 const tabs = [...document.querySelectorAll("nav button")];
-const viewFromHash = () => ({"#firmware":"update", "#usb":"usb"})[location.hash] || "phone";
+function viewFromHash() {
+  if (location.hash === "#usb") return "usb";
+  if (PET_INSTALLER_AVAILABLE && location.hash === "#firmware") return "update";
+  return "phone";
+}
 let settings, updater, plan, busy = false, view = viewFromHash();
 const usbAvailable = !!navigator.serial && window.isSecureContext;
 let confirmed = false, installStep = 0, joinWatch, pollTimer, latestStatus;
