@@ -11,6 +11,10 @@ This is an implementation guide for an alternative to running Tailscale on the E
 
 For a first implementation, use the home tunnel. It preserves the existing gateway process, provider credentials and conversation owner. Use a hosted relay when you need an independently hosted point of entry. Both introduce a service that can see device traffic where TLS terminates. Choose the service, retention settings and permitted destination with the owner before deployment.
 
+### Preserve the existing firmware when a travel router is available
+
+A travel router can provide the device’s Wi-Fi and use the phone hotspot as its uplink. With a home subnet router and a routed return path, the firmware can dial the same private gateway IPv4 address, send its existing LAN Host header and verify the same certificate. Use non-overlapping travel and home subnets. Advertise only the required destinations, approve routes, and grant the travel device access to the gateway port. Verify both directions and the actual TCP path from a client behind the travel router before trying the device. This option needs routing hardware travelling with the device. It is a separate topology from testing the ESP32 directly on the phone hotspot. [Tailscale site-to-site configuration](https://tailscale.com/docs/features/site-to-site)
+
 ## Implement the device change once
 
 1. Add a distinct public-gateway transport mode. Keep private LAN as the default and preserve existing NVS records. In phone and paired USB setup, accept an HTTPS hostname, display the selected mode and host, and keep stored secrets on blank input.
