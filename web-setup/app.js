@@ -57,8 +57,26 @@ async function action(status, fn) {
 }
 const query = (op, data) => settings.request($("pair").value, op, data);
 const form = id => $(id).elements;
+const renderSavedWifi=savedWifiManager($,async (actionName,ssid)=>{
+  if(busy || !confirmed)throw Error("USB setup is busy. Try again shortly.");
+  busy=true;render();
+  try {
+    const before=await query("status");
+    const reply=await query("save",{action:actionName,ssid});
+    if(reply[actionName==="wifi_forget"?"removed":"joining"]!==true)throw Error("Request unconfirmed. Refresh connection status.");
+    if(actionName==="wifi_select"){
+      stopWatchingJoin();
+      $("wifiResult").hidden=false;
+      $("wifiResult").textContent="Waiting for the pet to join "+ssid+".";
+      joinWatch={ssid,generation:before.configure_generation,until:Date.now()+115000};
+      scheduleJoinCheck(settings);
+    }
+    showStatus(await query("status"));
+  } finally {busy=false;render();}
+});
 function showStatus(s) {
   latestStatus = s;
+  renderSavedWifi(s);
   $("wifiScan").hidden = s.wifi_scan_supported !== true;
   $("networkLabel").textContent = "Wi-Fi";
   $("petVersion").textContent = s.firmware_version;
@@ -103,6 +121,7 @@ $("showPair").onchange = () => { $("pair").type = $("showPair").checked ? "text"
 async function closeSettings() {
   const old = settings; settings = null; confirmed = false; latestStatus = null;
   stopWatchingJoin();
+  $("saved-note").textContent="";
   maskSetupPassword();
   $("pair").value = "";
   $("wifiResult").hidden = true;
@@ -181,7 +200,7 @@ $("wifi").onsubmit = event => {
     await query("save",body);
     f.password.value = ""; f.key.value = "";
     $("wifiResult").textContent = "Wi-Fi join requested. Waiting for the pet to confirm.";
-    joinWatch = {ssid:body.ssid,generation:before.configure_generation,until:Date.now()+60000};
+    joinWatch = {ssid:body.ssid,generation:before.configure_generation,until:Date.now()+115000};
     scheduleJoinCheck(settings);
   });
 };

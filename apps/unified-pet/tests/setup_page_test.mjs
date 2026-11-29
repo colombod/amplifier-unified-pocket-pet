@@ -129,3 +129,24 @@ assert.equal(node('done').classList.hidden,true);
 deferredPost(response({}));await wifiSaving;
 assert.equal(node('password').value,'DUMMY-WIFI-PENDING');
 console.log('PASS: independent AP-local Tailscale save, boolean-only state, keep, errors, lost ACK and late-response edit retention');
+
+// Both surfaces use the real manager. Phone actions travel via the paired AP.
+status={...status,joining:false,connected:true,ssid:'Home',saved_networks:['Home','Travel']};
+postMode='success';
+await vm.runInContext('poll()',context);
+assert.equal(node('saved-panel').hidden,false);
+node('saved-networks').value='Travel';
+await vm.runInContext("$('saved-connect').onclick()",context);
+assert.equal(posts.at(-1).path,'/configure');
+assert.deepEqual(JSON.parse(posts.at(-1).body),{action:'wifi_select',ssid:'Travel'});
+assert.equal(posts.at(-1).headers['X-Setup-Token'],status.token);
+assert.match(node('saved-note').textContent,/unconfirmed/i); // fixture omits the join acknowledgement
+const beforeRemoval=posts.length;
+context.confirm=()=>false;
+await vm.runInContext("$('saved-remove').onclick()",context);
+assert.equal(posts.length,beforeRemoval);
+context.confirm=()=>true;
+await vm.runInContext("$('saved-remove').onclick()",context);
+assert.deepEqual(JSON.parse(posts.at(-1).body),{action:'wifi_forget',ssid:'Travel'});
+assert.equal(node('password').value,'DUMMY-WIFI-PENDING');
+console.log('PASS phone saved-network selection, removal confirmation, token and unsent edit retention');
