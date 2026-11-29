@@ -19,6 +19,10 @@ Use a Waveshare ESP32-S3-Touch-AMOLED-1.8 **V2**, a USB data cable, and desktop 
 
 ![Browser installer showing the V2 board selection and separate backup and flash actions](installer-preview.png)
 
+## Physical verification
+
+On 29 November 2026 the live Pages installer upgraded a configured V2 pet from 0.3.21 to 0.3.24 in Microsoft Edge on macOS. Edge read all 16,777,216 bytes and verified the saved backup before flashing. The installed application matched the published SHA-256, and the surrounding flash matched the backup before restart. After boot, all 15 saved pet settings matched, Wi-Fi reconnected, and the owner confirmed that the Settings gear and Back button both responded to touch.
+
 ## Change settings
 
 | From your phone | From your computer |

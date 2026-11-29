@@ -15,7 +15,7 @@
 | Configure from a phone | Scan the Wi-Fi QR code on the pet, join its setup network and open **192.168.4.1**. [Phone instructions](https://colombod.github.io/amplifier-unified-pocket-pet/) |
 | Set up a factory board or a new gateway | Follow the [first-install and gateway guide](docs/team-prototype.md#start-here). |
 
-The browser updater accepts recognized 0.3.21, 0.3.22 and 0.3.23 images on a provisioned V2. The installer has passed a full 16 MiB backup and restart in desktop Edge on a physical V2 pet. [Step-by-step guide](web-setup/README.md)
+The browser updater accepts recognized 0.3.21, 0.3.22 and 0.3.23 images on a provisioned V2. The live Pages installer was verified in desktop Edge on a physical V2 pet upgrading from 0.3.21 to 0.3.24, including a full 16 MiB backup, application readback, touchscreen navigation, Wi-Fi reconnection and saved settings. [Step-by-step guide](web-setup/README.md)
 
 ## How it works
 
