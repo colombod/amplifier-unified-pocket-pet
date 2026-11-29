@@ -124,7 +124,7 @@ openssl(
 
 def trial(
     name, cert="leaf.pem", host="node.example", payload=None, cancel=0, hang=False,
-    deadline=1000, exchange_bytes=None
+    deadline=1000, exchange_bytes=None, stream_blocks=None
 ):
     client, server = socket.socketpair()
     request = []
@@ -144,6 +144,19 @@ def trial(
             )
             with ctx.wrap_socket(server, server_side=True) as stream:
                 stream.settimeout(2)
+                if stream_blocks is not None:
+                    for seq in range(stream_blocks):
+                        block = bytearray()
+                        while len(block) < 960:
+                            chunk = stream.recv(960 - len(block))
+                            if not chunk:
+                                return
+                            block.extend(chunk)
+                        request.append(bytes(block))
+                        reply = bytes(255 - byte for byte in block)
+                        stream.sendall(reply[:19])
+                        stream.sendall(reply[19:])
+                    return
                 data = b""
                 while (len(data) < exchange_bytes if exchange_bytes is not None
                        else b"\r\n\r\n" not in data):
@@ -174,7 +187,8 @@ def trial(
             host,
             str(deadline),
             str(cancel),
-        ] + (["exchange", str(exchange_bytes)] if exchange_bytes is not None else []),
+        ] + (["stream", str(stream_blocks)] if stream_blocks is not None else [])
+        + (["exchange", str(exchange_bytes)] if exchange_bytes is not None else []),
         pass_fds=(client.fileno(),),
         capture_output=True,
         check=False,
@@ -248,6 +262,11 @@ for name,cancel,deadline in (("cancel-during-handshake",80,1000),
     # 10-ms production polling, wide scheduling allowance, still far below peer close.
     assert 40_000<=value["elapsed_us"]<800_000, (name,value)
     assert not value["peer_closed_before_return"], (name,value)
-print(
-    "PASS real production TLS: 17 trials; chain/hostname/expiry, adapter/caller request bounds, actual 4096-byte response boundary, timeout-before-peer-close, immutable request and borrowed fd survival"
-)
+
+blocks = 64
+value, received = trial("borrowed-stream-duplex", stream_blocks=blocks, deadline=4000)
+assert value["result"] == 0 and value["verified"] and value["bytes"] == blocks * 960
+assert received == [bytes((seq + i) % 256 for i in range(960)) for seq in range(blocks)]
+value, received = trial("borrowed-stream-wrong-host", host="wrong.example", stream_blocks=1)
+assert value["result"] != 0 and value["verify_flags"] and not received
+print("PASS verified HTTP and persistent TLS stream, 64 duplex blocks, certificate rejection and borrowed fd survival")

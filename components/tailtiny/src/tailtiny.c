@@ -311,7 +311,7 @@ esp_err_t tailtiny_init_checked(const tailtiny_config_t *config,tailtiny_t **out
 
 esp_err_t tailtiny_start(tailtiny_t *ml) {
     if (!ml) return ESP_ERR_INVALID_ARG;
-    if (ml->state != ML_STATE_IDLE) {
+    if (ml->state != ML_STATE_IDLE || ml->started_workers) {
         ESP_LOGW(TAG, "Already started (state=%d)", ml->state);
         return ESP_ERR_INVALID_STATE;
     }
@@ -388,7 +388,7 @@ skip_bsd_socket:
         ESP_LOGE(TAG, "Failed to create net_io task");
         return ESP_FAIL;
     }
-    ml->started_tasks|=ML_DONE_NET;
+    ++ml->started_workers;
 
     ret = xTaskCreatePinnedToCore(ml_derp_tx_task, "ml_derp_tx", ML_TASK_DERP_TX_STACK,
                                    ml, ML_TASK_DERP_TX_PRIO, &ml->derp_tx_task, ML_TASK_DERP_TX_CORE);
@@ -396,7 +396,7 @@ skip_bsd_socket:
         ESP_LOGE(TAG, "Failed to create derp_tx task");
         return ESP_FAIL;
     }
-    ml->started_tasks|=ML_DONE_DERP;
+    ++ml->started_workers;
 
     ret = xTaskCreatePinnedToCore(ml_coord_task, "ml_coord", ML_TASK_COORD_STACK,
                                    ml, ML_TASK_COORD_PRIO, &ml->coord_task, ML_TASK_COORD_CORE);
@@ -404,7 +404,7 @@ skip_bsd_socket:
         ESP_LOGE(TAG, "Failed to create coord task");
         return ESP_FAIL;
     }
-    ml->started_tasks|=ML_DONE_COORD;
+    ++ml->started_workers;
 
     ret = xTaskCreatePinnedToCore(ml_wg_mgr_task, "ml_wg_mgr", ML_TASK_WG_MGR_STACK,
                                    ml, ML_TASK_WG_MGR_PRIO, &ml->wg_mgr_task, ML_TASK_WG_MGR_CORE);
@@ -412,7 +412,7 @@ skip_bsd_socket:
         ESP_LOGE(TAG, "Failed to create wg_mgr task");
         return ESP_FAIL;
     }
-    ml->started_tasks|=ML_DONE_WG;
+    ++ml->started_workers;
 
     /* WiFi is expected to be connected before tailtiny_start() is called.
      * Signal the event so coord/wg_mgr tasks proceed immediately. */
@@ -535,10 +535,12 @@ esp_err_t tailtiny_stop(tailtiny_t *ml) {
     if(ml->coord_cmd_queue)xQueueSend(ml->coord_cmd_queue,&cmd,0);
     /* A timeout retains the ENTIRE context, queues, sockets and secret buffer.
      * Do not close another task's fd or free-under-task to meet a timeout. */
-    EventBits_t done=ml->started_tasks?xEventGroupWaitBits(ml->events,ml->started_tasks,
-                                        pdFALSE,pdTRUE,pdMS_TO_TICKS(9000)):0;
-    if((done&ml->started_tasks)!=ml->started_tasks)return ESP_ERR_TIMEOUT;
+    if (!ml_wait_workers(ml, ml->started_workers, pdMS_TO_TICKS(9000)))
+        return ESP_ERR_TIMEOUT;
 
+    for (unsigned slot = 0; slot < ml->started_workers; ++slot)
+        __atomic_store_n(&ml->released[slot], 0, __ATOMIC_RELAXED);
+    ml->started_workers = 0;
     ml->net_io_task = NULL;
     ml->derp_tx_task = NULL;
     ml->coord_task = NULL;

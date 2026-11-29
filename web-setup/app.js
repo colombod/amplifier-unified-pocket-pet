@@ -16,6 +16,8 @@ function render() {
   $("connect").disabled = !usbAvailable || busy || !!settings;
   $("pair").disabled = busy || confirmed;
   $("pairLabel").hidden = confirmed;
+  $("showPairLabel").hidden = confirmed;
+  $("showPair").disabled = busy || confirmed;
   $("pairing").hidden = !!settings;
   $("identity").hidden = !settings;
   $("identityTitle").textContent = confirmed ? "Connected pet" : "Is this your pet?";
@@ -111,10 +113,16 @@ function scheduleJoinCheck(target) {
     if (settings === target && joinWatch) scheduleJoinCheck(target);
   }, 2000);
 }
+function maskSetupPassword() {
+  $("showPair").checked = false;
+  $("pair").type = "password";
+}
+$("showPair").onchange = () => { $("pair").type = $("showPair").checked ? "text" : "password"; };
 async function closeSettings() {
   const old = settings; settings = null; confirmed = false; latestStatus = null;
   stopWatchingJoin();
   $("saved-note").textContent="";
+  maskSetupPassword();
   $("pair").value = "";
   $("wifiResult").hidden = true;
   $("networks").replaceChildren(new Option("Enter a network name",""));
@@ -136,7 +144,12 @@ $("connect").onclick = () => action("usbStatus", async () => {
     $("usbStatus").textContent = "Open Settings → Phone setup on this pet and enter its displayed password.";
   } catch (e) { await device.close().catch(() => {}); throw e; }
 });
-$("usePet").onclick = () => action("usbStatus", async () => {
+$("pairForm").onsubmit = event => {
+  event.preventDefault();
+  if (!settings || confirmed || busy) return;
+  maskSetupPassword();
+  action("usbStatus", async () => {
+    $("usbStatus").textContent = "Checking the setup password with the pet…";
     const device = settings;
     const s = await query("status");
     if (!settings || device !== settings || typeof s.firmware_version !== "string" || typeof s.settings_saved !== "boolean")
@@ -148,7 +161,8 @@ $("usePet").onclick = () => action("usbStatus", async () => {
     $("bridge-port").value = s.bridge_port || 9443; $("bridge-enabled").checked = !!s.bridge_enabled;
     $("unified-host").value = s.unified_host || ""; $("unified-port").value = s.unified_port || 8941;
     showStatus(s);
-});
+  });
+};
 $("disconnect").onclick = () => action("usbStatus", async () => { await closeSettings(); $("usbStatus").textContent="Disconnected"; });
 $("refresh").onclick = () => action("usbStatus", async () => showStatus(await query("status")));
 $("wake-switch").onclick = () => action("wake-feedback",async () => {

@@ -698,7 +698,7 @@ void ml_derp_tx_task(void *arg) {
 
     ESP_LOGI(TAG, "DERP I/O task exiting");
     ml_derp_disconnect(ml);
-    ml_task_finished(ml,1,ML_DONE_DERP);
+    ml_task_finished(ml, ML_WORKER_DERP);
 }
 
 /* ============================================================================

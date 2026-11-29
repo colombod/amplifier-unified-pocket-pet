@@ -4,6 +4,7 @@ set -eu
 cd "$(dirname "$0")/.."
 out=${1:?output required}
 mkdir -p "$out"
+python3 tests/tailnet_worker_lifetime_test.py
 for mode in root app; do
   store=
   if [ "$mode" = app ]; then store='-DPET_TOUCH_STORE_NAMESPACE="unified_pet" -DTEST_APP_STORE'; fi

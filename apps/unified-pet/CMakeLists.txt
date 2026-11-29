@@ -31,3 +31,29 @@ else()
     message(FATAL_ERROR "Expected the Waveshare AMOLED 1.8 board component")
 endif()
 target_compile_definitions(${pet_bsp} PRIVATE esp_lcd_panel_reset=pet_amoled_panel_reset)
+# The pinned port reserves a full strip even at zero rotation. Prefer PSRAM
+# for that scratch alone. Keep the DMA-facing draw buffer on its original
+# allocator. Generate a build-local copy, leaving both component caches intact.
+get_target_property(port_dir lvgl_port_lib SOURCE_DIR)
+set(display_src src/lvgl9/esp_lvgl_port_disp.c)
+set(display_input "${port_dir}/${display_src}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${display_input}")
+file(SHA256 "${display_input}" display_sha)
+if(NOT display_sha STREQUAL "af81a6f58582fe8979029ded3b3d50558e1e427bf9d2e9f493193f1fa672cc30")
+    message(FATAL_ERROR "Review scratch allocation when changing esp_lvgl_port")
+endif()
+file(READ "${display_input}" original_display)
+string(REPLACE
+    "disp_ctx->draw_buffs[2] = heap_caps_malloc(buffer_size * color_bytes, buff_caps);"
+    "disp_ctx->draw_buffs[2] = buff_caps == MALLOC_CAP_DEFAULT
+            ? heap_caps_malloc_prefer(buffer_size * color_bytes, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, buff_caps)
+            : heap_caps_malloc(buffer_size * color_bytes, buff_caps);"
+    app_display "${original_display}")
+get_target_property(port_sources lvgl_port_lib SOURCES)
+if(app_display STREQUAL original_display OR NOT display_src IN_LIST port_sources)
+    message(FATAL_ERROR "Expected LVGL 9 display allocation was not found")
+endif()
+set(display_output "${CMAKE_CURRENT_BINARY_DIR}/pet_lvgl_port_disp.c")
+file(CONFIGURE OUTPUT "${display_output}" CONTENT "${app_display}" @ONLY)
+list(REMOVE_ITEM port_sources "${display_src}")
+set_property(TARGET lvgl_port_lib PROPERTY SOURCES "${port_sources};${display_output}")

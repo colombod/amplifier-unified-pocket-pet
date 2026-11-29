@@ -1,6 +1,6 @@
-# At-home firmware verification
+# Firmware verification
 
-This check covers the V2 LAN voice client in `apps/unified-pet`. The ESP32 owns touch, buttons, display, codec and Wi-Fi. The Linux gateway owns provider access and Unified integration. The tests use an isolated host and synthetic peripherals. They require no device, provider credentials or battery.
+These checks cover tunnel-worker shutdown and the V2 LAN voice client in `apps/unified-pet`. The ESP32 owns touch, buttons, display, codec and Wi-Fi. The Linux gateway owns provider access and Unified integration. The tests use an isolated host and synthetic peripherals. They require no device, provider credentials or battery.
 
 | Requirement | Evidence | Scope |
 | --- | --- | --- |
@@ -24,6 +24,37 @@ Local source based on `801fc67c34626976aba922b4f6afd845bc70e75e` built the norma
 * The quiet-backlog regression failed on the starting playback code and passed with the zero-peak test. The standalone stall harness now holds the sender until a real enqueue overflows. Both preserve their original teardown and accounting assertions.
 
 The attached unit was treated as V2 per the owner. No USB operation, battery test, live voice call or physical display measurement was part of this run. The historical isolation suite could not be qualified from the public checkout because its private reference artifacts were unavailable.
+
+## Internal RAM at tunnel startup
+
+On the V2 board with the hotspot associated and the microphone off, the earlier build reached 185,571 free internal bytes after pausing setup. Its startup requirement is 204,800 bytes, a contiguous internal block of at least 32 KiB, and at least 3 MiB of PSRAM. The pinned LVGL 9 port reserves two 368 × 30 RGB565 strips, one for drawing and one for software rotation. Its zero-rotation flush uses the original draw strip. The app now prefers PSRAM for the rotation scratch when the port requests default memory. An explicit capability request keeps its original allocator, and an exhausted PSRAM heap falls back to the original allocation policy.
+
+[DisplayRam.lean](DisplayRam.lean) proves that reclaiming one 22,080-byte internal strip covers the observed shortfall with up to 2,851 bytes of additional internal consumption. It also proves that falling back to the original heap gives no credit, and one byte beyond that margin fails the internal limit. The model takes the measured largest block as a separate premise. The proof runner compares 36 decisions around the three limits with the compiled C guard. Physical allocation, free-block geometry, UI timing and TLS under load still require measurement.
+
+To check the built driver on the host, run the following from `apps/unified-pet` with the original component cache used for the build. It checks the generated driver byte for byte outside the rotation allocation, then compiles its allocation expression and exercises PSRAM success, internal fallback, both heaps exhausted, and an explicit DMA request.
+
+```sh
+python3 tests/proofs/check_rotation_allocation.py \
+  "$PET_COMPONENT_CACHE/esp_lvgl_port/src/lvgl9/esp_lvgl_port_disp.c" \
+  build/pet_lvgl_port_disp.c
+```
+
+## Tunnel shutdown ownership
+
+[TunnelShutdown.lean](TunnelShutdown.lean) asks whether a worker can still touch shared state after its owner reclaims it. The worker’s access rule deliberately ignores whether the owner has freed the resource. This makes premature reclamation detectable.
+
+| Lean result | Meaning for this firmware |
+| --- | --- |
+| `early_signal_counterexample` | One worker suffices. It enters its final event-group call, the owner observes its bit and reclaims the group, and a worker access remains possible. The pinned ESP-IDF setter reads the event group on its return path after leaving the critical section. |
+| `no_access_after_reclaim` | For any fixed number of started workers and every finite interleaving of worker and owner steps, a reclaimed runtime admits no further access by any of those workers. The owner scans one slot at a time. Already-observed releases remain valid while later workers finish. |
+| `timeout_retains` | A timeout returns with ownership intact. A retry starts its scan from the beginning. A permanently stuck worker can prevent reclamation indefinitely. |
+| `reclaim_possible_when_released` | Once every started worker has released, a finite sequence of owner steps can complete the scan and reclaim. Actual scheduling latency is a hardware measurement. |
+
+**Connection to the C implementation.** The single lifecycle owner counts successful task creations in order. `ml_task_finished` writes the final release after the last runtime sample and then calls kernel-only task deletion. `ml_wait_workers` performs acquire loads on those slots. The owner resets flags only after the complete scan. Model one cohort at a time, starting with zeroed flags. The same prefix rule applies to the three producers before WireGuard removes its network interface. [Worker handoff](../../../../components/tailtiny/include/tailtiny_internal.h) · [Owner and partial startup](../../../../components/tailtiny/src/tailtiny.c) · [Producer drain](../../../../components/tailtiny/src/ml_wg_mgr.c)
+
+The proof runner compares Lean with the compiled production stop function for **80 fixed snapshots**: zero through four started workers and all 16 possible release masks. The separate C scheduler fixture exercises releases during a wait, timeout across tick wrap and repeated stops. Changing the model to publish early breaks its inductive proof. In a temporary C mutation, skipping the last started worker produced 15 false admissions in the table.
+
+The model assumes one lifecycle owner, an accurate fixed cohort during stop, coherent release/acquire atomics, and no worker or callback using the resource after its final release. The cross-check exercises the C stop decision with a simulated scheduler. It does not establish those premises for every callback, prove the compiled ESP32 memory model, or qualify voice reconnects.
 
 ## Reproduce the proofs
 

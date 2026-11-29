@@ -88,7 +88,7 @@ static bool pause_wait(uint64_t until) {
     vTaskDelay(pdMS_TO_TICKS(25));return true;
 }
 static void entered_http(void *arg) {(void)arg;stage(TAILNET_HTTP);}
-static void run(void) {
+static void run(bool gateway) {
     esp_err_t err=ESP_OK;bool paused=false,pause_uncertain=false,own_sntp=false;
     tailtiny_tcp_socket_t *tcp=NULL;tailnet_tls_result_t tls={0};
     setup_unified_target_t target;memory_failed=false;runtime=NULL;
@@ -96,7 +96,12 @@ static void run(void) {
     network_status_t net;network_snapshot(&net);
     xSemaphoreTake(lock,portMAX_DELAY);status.key_present=net.tailscale_key_saved;xSemaphoreGive(lock);
     if(!net.connected||net.joining||net.setup_paused){err=ESP_ERR_INVALID_STATE;goto cleanup;}
-    err=network_copy_unified_target(&target);
+    if(gateway) {
+        setup_bridge_t bridge;
+        err=network_copy_bridge(&bridge);
+        if(err==ESP_OK && !bridge.enabled)err=ESP_ERR_INVALID_STATE;
+        if(err==ESP_OK){strlcpy(target.host,bridge.fqdn,sizeof(target.host));target.port=bridge.port;}
+    } else err=network_copy_unified_target(&target);
     if(err!=ESP_OK||!target.host[0]){if(err==ESP_OK)err=ESP_ERR_INVALID_STATE;goto cleanup;}
     /* Temporary qualification diagnostic: validated user-owned server, never a key. */
     ESP_LOGI("tailnet_spike","validated_target host=%.63s port=%u",target.host,(unsigned)target.port);
@@ -143,7 +148,7 @@ static void run(void) {
     if(sample(NULL)||time(NULL)<1760000000){err=ESP_ERR_TIMEOUT;goto cleanup;}
     xSemaphoreTake(lock,portMAX_DELAY);status.clock_qualified=true;xSemaphoreGive(lock);
     stage(TAILNET_IDENTITY);
-    tailtiny_config_t cfg={.auth_key="",.copy_bootstrap_key=network_copy_tailscale_auth_key,
+    tailtiny_config_t cfg={.auth_key="",.copy_bootstrap_key=gateway?NULL:network_copy_tailscale_auth_key,
         .peer_fqdn=target.host,.peer_port=target.port,.max_peers=1,
         .enable_stun=true,.enable_disco=true,.enable_derp=true};
     err=tailtiny_init_checked(&cfg,&runtime);
@@ -169,7 +174,7 @@ static void run(void) {
     if(!tcp){err=ESP_FAIL;goto cleanup;}
     xSemaphoreTake(lock,portMAX_DELAY);status.tcp=true;xSemaphoreGive(lock);
     stage(TAILNET_TLS);
-    err=tailnet_tls_probe(tailtiny_tcp_borrow_fd(tcp),target.host,target.port,deadline(15000),sample,NULL,entered_http,&tls);
+    err=(gateway?tailnet_gateway_tls_probe:tailnet_tls_probe)(tailtiny_tcp_borrow_fd(tcp),target.host,target.port,deadline(15000),sample,NULL,entered_http,&tls);
     xSemaphoreTake(lock,portMAX_DELAY);
     status.tls=tls.verified;status.http=tls.http_complete;status.http_status=tls.http_status;
     status.tls_error=tls.tls_error;status.tls_verify_flags=tls.verify_flags;
@@ -217,9 +222,9 @@ cleanup:
     if(clean)atomic_store(&owner,0);
 }
 static void worker(void *arg) {
-    (void)arg;for(;;){bool job;if(xQueueReceive(jobs,&job,portMAX_DELAY)==pdTRUE)run();}
+    (void)arg;for(;;){bool job;if(xQueueReceive(jobs,&job,portMAX_DELAY)==pdTRUE)run(job);}
 }
-esp_err_t tailnet_spike_start(void) {
+static esp_err_t start_probe(bool gateway) {
     if(!lock||!jobs)return ESP_ERR_INVALID_STATE;
     audio_test_reap_finished();live_voice_reap_finished();
     int expected=0;
@@ -230,13 +235,13 @@ esp_err_t tailnet_spike_start(void) {
     xSemaphoreTake(lock,portMAX_DELAY);memset(&status,0,sizeof(status));
     status.active=true;status.state=TAILNET_PREFLIGHT;began=now();overall=began+120000;
     atomic_store(&cancelled,false);xSemaphoreGive(lock);
-    bool job=true;
-    if(xQueueSend(jobs,&job,0)!=pdTRUE) {
+    if(xQueueSend(jobs,&gateway,0)!=pdTRUE) {
         xSemaphoreTake(lock,portMAX_DELAY);status.active=false;status.cleaned_up=true;status.state=TAILNET_ERROR;status.error=ESP_ERR_INVALID_STATE;xSemaphoreGive(lock);
         atomic_store(&owner,0);return ESP_ERR_INVALID_STATE;
     }
     return ESP_OK;
 }
+esp_err_t tailnet_spike_start(void){return start_probe(false);}
 void tailnet_spike_cancel(void) {atomic_store(&cancelled,true);}
 static void report(esp_err_t command_error) {
     tailnet_spike_status_t s;tailnet_spike_snapshot(&s);char line[1400];
@@ -269,6 +274,7 @@ static void console(void *arg) {
             if(!discard) {
                 if(!strncmp(line,"PS1 ",4))network_usb_setup(line+4,setup_usb_write);
                 else if(!strcmp(line,"tailnet start"))report(tailnet_spike_start());
+                else if(!strcmp(line,"tailnet gateway"))report(start_probe(true));
                 else if(!strcmp(line,"tailnet cancel")){tailnet_spike_cancel();report(ESP_OK);}
                 else if(!strcmp(line,"tailnet status"))report(ESP_OK);
 #if defined(PET_PRIVATE_MIC_DIAG)
