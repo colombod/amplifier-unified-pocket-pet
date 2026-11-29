@@ -121,7 +121,7 @@ async function testSetup() {
   assert.equal(await page.locator("#saved-connect").isVisible(),false);
   assert.equal(await page.locator("#saved-networks option").count(),1);
   await page.click("#disconnect");
-  if (process.argv.includes("--settings-only")) {
+  if (process.argv.includes("--settings-only") || !process.env.PET_PRIOR_APP) {
     assert.deepEqual(await page.locator("nav button").allTextContents(), ["Phone setup", "USB settings"]);
     assert.equal(await page.locator('#update, #flash, a[href*="/releases"]').count(), 0);
     await page.goto(new URL("#firmware", page.url()).href);
