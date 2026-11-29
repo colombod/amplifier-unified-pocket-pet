@@ -121,16 +121,17 @@ async function testSetup() {
   assert.equal(await page.locator("#saved-connect").isVisible(),false);
   assert.equal(await page.locator("#saved-networks option").count(),1);
   await page.click("#disconnect");
-  await page.getByRole("button",{name:"Firmware",exact:true}).click();
   if (process.argv.includes("--settings-only")) {
-    assert.equal(await page.locator("#update a").getAttribute("href"),
-      "https://github.com/colombod/amplifier-unified-pocket-pet/releases/tag/v0.3.24-setup-preview");
-    assert.equal(await page.locator("#identify, #backup, #flash").count(), 0);
+    assert.deepEqual(await page.locator("nav button").allTextContents(), ["Phone setup", "USB settings"]);
+    assert.equal(await page.locator('#update, #flash, a[href*="/releases"]').count(), 0);
+    await page.goto(new URL("#firmware", page.url()).href);
+    await page.waitForSelector("#phone:visible");
     await assert.rejects(readFile("dist/firmware.bin"), {code:"ENOENT"});
     assert.deepEqual(errors, []);
     console.log("PASS public LAN-only notice, phone instructions, USB configuration and withheld firmware.");
     return;
   }
+  await page.getByRole("button",{name:"Firmware",exact:true}).click();
   assert.equal(await page.isDisabled("#flash"),true);
   // The simulated flash contains only public release bytes, a public partition table, and generated canaries.
   const original=await readFile(process.env.PET_PRIOR_APP);

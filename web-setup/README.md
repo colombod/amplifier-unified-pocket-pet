@@ -2,7 +2,7 @@
 
 **Unofficial experiment for Amplifier Unified.** Pocket Pet is independently maintained. Amplifier Unified does not provide official support for this device.
 
-[**Firmware status**](https://colombod.github.io/amplifier-unified-pocket-pet/#firmware) · [**Configure over USB**](https://colombod.github.io/amplifier-unified-pocket-pet/#usb) · [**Release files**](https://github.com/colombod/amplifier-unified-pocket-pet/releases)
+[**Phone setup**](https://colombod.github.io/amplifier-unified-pocket-pet/) · [**USB settings**](https://colombod.github.io/amplifier-unified-pocket-pet/#usb)
 
 The pet and gateway must share a LAN. A phone hotspot while travelling cannot reach the gateway at home.
 
@@ -13,21 +13,6 @@ Use a Waveshare ESP32-S3-Touch-AMOLED-1.8 **V2**, a USB data cable, and desktop 
 | 0.3.21 Amplifier | Use **Phone setup**. This version predates USB settings. |
 | 0.3.22 setup preview or the pinned 0.3.23 wake preview | Choose **USB settings**. Enter the Wi-Fi network name manually on firmware that lacks scanning. |
 | 0.3.24 setup preview | Choose **USB settings** or scan the QR code on the pet. |
-
-**Public availability.** GitHub Pages serves phone instructions and USB settings. The published installer is in the [0.3.24 release](https://github.com/colombod/amplifier-unified-pocket-pet/releases/tag/v0.3.24-setup-preview).
-
-## Test the installer on a configured pet
-
-1. **Identify the board.** Finish any voice session, close other serial tools, and open the installer. Confirm the V2 model and choose **Connect for update**. This restarts the selected pet. For older firmware, follow the unplug/reconnect prompts, leaving other boards connected.
-2. **Save the backup.** Choose **Save full backup** and create a new private file. Keep the cable connected while the browser reads all 16 MiB, checks each 64 KiB against the chip, then reopens the saved file and checks its SHA-256. The backup includes credentials.
-3. **Install.** Once the installer confirms the backup and shows the installed version, choose **Flash firmware**. It writes the application, reads it back and checks the flash outside the update area.
-4. **Check the restart.** Wait for the verified restart message. On the pet, open **Settings → Phone setup** and check for **0.3.24-setup-preview**. Keep the backup.
-
-![Browser installer showing the V2 board selection and separate backup and flash actions](installer-preview.png)
-
-## Physical verification
-
-On 29 November 2026 the live Pages installer upgraded a configured V2 pet from 0.3.21 to 0.3.24 in Microsoft Edge on macOS. Edge read all 16,777,216 bytes and verified the saved backup before flashing. The installed application matched the published SHA-256, and the surrounding flash matched the backup before restart. After boot, all 15 saved pet settings matched, Wi-Fi reconnected, and the owner confirmed that the Settings gear and Back button both responded to touch.
 
 ## Change settings
 
@@ -52,8 +37,4 @@ If the USB backup stops, flashing stays disabled. The installer attempts a norma
 
 ## Build and verify
 
-Run `npm ci` here. Use `npm run build -- --settings-only` to reproduce the public Pages site without distributing firmware. Run `npm run build -- /path/to/preview/unified_pet.bin` using the exact image identified in `firmware.json`. Independently rebuilt firmware can have a different digest because ESP-IDF embeds build metadata. Check the application first and update the pin intentionally when preparing a new preview.
-
-For `npm test`, set `PET_PRIOR_APP` to the public 0.3.21 release's unified_pet.bin and `PET_PARTITION_TABLE` to the supported build's partition-table.bin. Set `CHROME_PATH` when Chrome is outside the default macOS location. The tests use fake Web Serial and synthetic flash populated with public firmware bytes. They do not request a real port. The production firmware admission test is included in the app native suite. Run `npm test -- --settings-only` against the public build to exercise pairing and settings and verify that it contains no firmware image or flash controls.
-
-See [wake and attention](../docs/wake-and-attention.md) for the paired gateway requirement, configuration and outstanding physical checks.
+Run `npm ci`, then `npm run build` to reproduce the public setup site. Run `npm test -- --settings-only` to check phone instructions, USB settings with simulated devices, and the contents of the published site.
