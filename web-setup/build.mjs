@@ -3,11 +3,11 @@ import { mkdir, readFile, writeFile, copyFile, rm } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
-const settingsOnly = process.argv[2] === "--settings-only";
+const settingsOnly = !process.argv[2] || process.argv[2] === "--settings-only";
 const manifest = JSON.parse(await readFile("firmware.json"));
 let image;
 if (!settingsOnly) {
-  image = await readFile(process.argv[2] || "../apps/unified-pet/build/unified_pet.bin");
+  image = await readFile(process.argv[2]);
   if (createHash("sha256").update(image).digest("hex") !== manifest.sha256)
     throw Error("Build does not match the pinned preview artifact");
 }
