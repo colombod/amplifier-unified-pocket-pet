@@ -76,6 +76,7 @@ chat. Reading or dismissing the text leaves voice closed.
 - A single chat on the LAN is the released increment, not the design limit.
   Extending to off-home Tailscale requires the **pet itself** to work away from
   the LAN; a gateway that can already reach Unified over Tailscale is not proof.
+  The [away-from-home gateway guide](away-from-home-gateway.md) describes a home tunnel and a hosted relay for devices that keep Tailscale off the audio path.
   Queued follow-ups stay off until a supported Unified release provides safe
   idle-only admission ([Unified #2420](https://github.com/microsoft/amplifier-unified/issues/2420)).
   Pocket follow-up is tracked in [#11](https://github.com/colombod/amplifier-unified-pocket-pet/issues/11).

@@ -8,6 +8,8 @@ lean -DwarningAsError=true --run tests/proofs/TunnelShutdown.lean > "$work/lean-
 python3 ../../tests/tailnet_worker_lifetime_test.py --table > "$work/c-stop"
 cmp "$work/lean-stop" "$work/c-stop"
 echo 'Tunnel shutdown proofs checked; all 80 stop decisions agree with production C.'
+lean -DwarningAsError=true --run tests/proofs/DisplayRam.lean > "$work/lean-ram"
+python3 tests/proofs/check_display_ram.py "$work/lean-ram" "$work"
 lean -DwarningAsError=true tests/proofs/Wake.lean
 lean -DwarningAsError=true --run tests/proofs/Lan.lean > "$work/lean-table"
 PYTHONDONTWRITEBYTECODE=1 python3 - "$work/firmware-policy.inc" <<'PYCODE'

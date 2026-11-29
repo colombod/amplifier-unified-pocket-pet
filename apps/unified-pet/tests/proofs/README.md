@@ -25,6 +25,12 @@ Local source based on `801fc67c34626976aba922b4f6afd845bc70e75e` built the norma
 
 The attached unit was treated as V2 per the owner. No USB operation, battery test, live voice call or physical display measurement was part of this run. The historical isolation suite could not be qualified from the public checkout because its private reference artifacts were unavailable.
 
+## Internal RAM at tunnel startup
+
+On the V2 board with the hotspot associated and the microphone off, the earlier build reached 185,571 free internal bytes after pausing setup. Its startup requirement is 204,800 bytes, a contiguous internal block of at least 32 KiB, and at least 3 MiB of PSRAM. The pinned LVGL 9 port reserves two 368 × 30 RGB565 strips, one for drawing and one for software rotation. Its zero-rotation flush uses the original draw strip. The app now prefers PSRAM for the rotation scratch when the port requests default memory. An explicit capability request keeps its original allocator, and an exhausted PSRAM heap falls back to the original allocation policy.
+
+[DisplayRam.lean](DisplayRam.lean) proves that reclaiming one 22,080-byte internal strip covers the observed shortfall with up to 2,851 bytes of additional internal consumption. It also proves that falling back to the original heap gives no credit, and one byte beyond that margin fails the internal limit. The model takes the measured largest block as a separate premise. The proof runner compares 36 decisions around the three limits with the compiled C guard. Physical allocation, free-block geometry, UI timing and TLS under load still require measurement.
+
 ## Tunnel shutdown ownership
 
 [TunnelShutdown.lean](TunnelShutdown.lean) asks whether a worker can still touch shared state after its owner reclaims it. The worker’s access rule deliberately ignores whether the owner has freed the resource. This makes premature reclamation detectable.
