@@ -28,7 +28,7 @@ await writeFile("dist/index.html", shell.replace("<!-- phone settings -->", () =
 for (const file of ["style.css","pet.png"]) await copyFile(file,"dist/"+file);
 if (settingsOnly) await rm("dist/firmware.bin", {force:true});
 else await writeFile("dist/firmware.bin",image);
-const licenses = ["../LICENSE","firmware-notices.txt","node_modules/esptool-js/LICENSE","node_modules/@noble/hashes/LICENSE",
+const licenses = ["../LICENSE",...(settingsOnly ? [] : ["firmware-notices.txt"]),"node_modules/esptool-js/LICENSE","node_modules/@noble/hashes/LICENSE",
   "node_modules/esp-flasher-stub/LICENSE-APACHE","node_modules/esp-flasher-stub/LICENSE-MIT",
   "node_modules/pako/LICENSE","node_modules/atob-lite/LICENSE.md"];
 const notices = [];
