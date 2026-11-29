@@ -62,7 +62,30 @@ static void vTaskDelay(TickType_t delay) {
     }
 }
 
-int main(void) {
+/* Replay fixed snapshots through the production stop path. A missing
+ * release stays missing until its real timeout. No expected values here. */
+static void emit_stop_table(void) {
+    resume_slot = -1;
+    for (unsigned started = 0; started <= 4; ++started) {
+        for (unsigned mask = 0; mask < 16; ++mask) {
+            runtime = (tailtiny_t){.events=&runtime, .started_workers=started,
+                                   .disco_sock4=5, .stun_sock=-1, .stun_sock6=-1};
+            for (unsigned slot = 0; slot < 4; ++slot)
+                runtime.released[slot] = (mask >> slot) & 1u;
+            ticks = UINT32_MAX - 10;
+            int result = tailtiny_stop(&runtime);
+            assert(result == ESP_OK || result == ESP_ERR_TIMEOUT);
+            printf("%u %u %d\n", started, mask, result == ESP_OK);
+        }
+    }
+}
+
+int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "--table")) {
+        emit_stop_table();
+        return 0;
+    }
+    assert(argc == 1);
     for (unsigned started = 0; started <= 4; ++started) {
         runtime = (tailtiny_t){.events=&runtime, .started_workers=started,
                                .disco_sock4=5, .stun_sock=-1, .stun_sock6=-1};
