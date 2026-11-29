@@ -123,7 +123,9 @@ try {
   await page.getByRole("button",{name:"Use the reconnected pet"}).click();
   await page.fill("#pair","test-pet");await page.click("#usePet");await page.waitForSelector("#settings:enabled");
   assert.equal(await page.locator("#wifiScan").isVisible(),false);
-  assert.equal(await page.locator("#saved-panel").isVisible(),false);
+  assert.equal(await page.locator("#saved-limit").isVisible(),true);
+  assert.equal(await page.locator("#saved-connect").isVisible(),false);
+  assert.equal(await page.locator("#saved-networks option").count(),1);
   await page.click("#disconnect");
   await page.getByRole("button",{name:"Firmware",exact:true}).click();assert.equal(await page.isDisabled("#flash"),true);
   // The simulated flash contains only public release bytes, a public partition table, and generated canaries.
