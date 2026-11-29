@@ -402,7 +402,8 @@ class LanCheckOnlyTest(unittest.TestCase):
             (self.config(), "192.168.77.10:8444", "192.168.77.20", "bind_not_confirmed"),
             (self.config(), "192.168.77.11:8443", "192.168.77.20", "bind_not_confirmed"),
             (self.config(), "0.0.0.0:8443", "192.168.77.20", "bind_not_confirmed"),
-            (self.config(bind_host="100.64.0.5", host_header="100.64.0.5:8443"), "100.64.0.5:8443", "192.168.77.20", "bind_not_lan"),
+            # The LAN-only gateway schema rejects shared address space during config loading.
+            (self.config(bind_host="100.64.0.5", host_header="100.64.0.5:8443"), "100.64.0.5:8443", "192.168.77.20", "config_refused"),
             (self.config(bind_host="0.0.0.0"), "0.0.0.0:8443", "192.168.77.20", "config_refused"),
             (self.config(bind_host="127.0.0.1"), "127.0.0.1:8443", "192.168.77.20", "config_refused"),
             (self.config(), "192.168.77.10:8443", "8.8.8.8", "pet_ip_refused"),
