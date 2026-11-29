@@ -222,5 +222,5 @@ void ml_net_io_task(void *arg) {
     }
 
     ESP_LOGI(TAG, "Net I/O task exiting");
-    ml_task_finished(ml,0,ML_DONE_NET);
+    ml_task_finished(ml, ML_WORKER_NET);
 }

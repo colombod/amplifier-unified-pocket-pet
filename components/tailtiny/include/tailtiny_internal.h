@@ -215,10 +215,9 @@ typedef struct {
 #define ML_EVT_DERP_RECONNECT       BIT7
 #define ML_EVT_DERP_CONNECT_REQ     BIT8
 #define ML_EVT_DERP_REGION_CHANGED  BIT9    /* tell the control plane our new PreferredDERP */
-#define ML_DONE_NET BIT10
-#define ML_DONE_DERP BIT11
-#define ML_DONE_COORD BIT12
-#define ML_DONE_WG BIT13
+/* Workers are created in this order. Only the lifecycle owner changes the
+ * count. The WireGuard consumer is created after all three producers. */
+enum { ML_WORKER_NET, ML_WORKER_DERP, ML_WORKER_COORD, ML_WORKER_WG, ML_WORKER_COUNT };
 
 /* ============================================================================
  * Queue Message Types
@@ -383,8 +382,9 @@ struct tailtiny_s {
     bool identity_loaded, identity_persisted, bootstrap;
     bool enrollment_blocked;
     uint32_t enrollment_phase; /* Validated record phase; coord owns transitions. */
-    unsigned stack_min[4];
-    EventBits_t started_tasks;
+    unsigned stack_min[ML_WORKER_COUNT];
+    unsigned started_workers;
+    uint32_t released[ML_WORKER_COUNT];
     char fingerprint[65];
     ml_policy_t policy;
     tailtiny_peer_diag_t peer_diag; /* Zeroed with runtime; atomic field access only. */
@@ -521,11 +521,24 @@ static inline void ml_stack_sample(tailtiny_t *ml,unsigned slot) {
     unsigned old=__atomic_load_n(&ml->stack_min[slot],__ATOMIC_RELAXED);
     if(!old||n<old)__atomic_store_n(&ml->stack_min[slot],n,__ATOMIC_RELAXED);
 }
-static inline void ml_task_finished(tailtiny_t *ml,unsigned slot,EventBits_t bit) {
-    ml_stack_sample(ml,slot);
-    xEventGroupSetBits(ml->events,bit);
-    /* No more ml access after acknowledgment. */
+/* Each worker owns one aligned word. Its release store is its final access
+ * to the runtime. Only kernel-owned task cleanup follows. */
+static inline void ml_task_finished(tailtiny_t *ml, unsigned slot) {
+    ml_stack_sample(ml, slot);
+    __atomic_store_n(&ml->released[slot], 1, __ATOMIC_RELEASE);
     vTaskDelete(NULL);
+}
+
+static inline bool ml_wait_workers(tailtiny_t *ml, unsigned count, TickType_t timeout) {
+    TickType_t start = xTaskGetTickCount();
+    for (unsigned slot = 0; slot < count; ++slot) {
+        while (!__atomic_load_n(&ml->released[slot], __ATOMIC_ACQUIRE)) {
+            if (timeout != portMAX_DELAY && (TickType_t)(xTaskGetTickCount() - start) >= timeout)
+                return false;
+            vTaskDelay(1);
+        }
+    }
+    return true;
 }
 
 /* PreferredDERP to report: measured region, else the compiled-in default */
