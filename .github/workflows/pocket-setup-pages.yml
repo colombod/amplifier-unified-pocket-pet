@@ -23,6 +23,11 @@ jobs:
           npm ci --ignore-scripts
           npm run build -- --settings-only
           test ! -e dist/firmware.bin
+      - name: Test the public setup flow with simulated USB devices
+        working-directory: web-setup
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: npm test -- --settings-only
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web-setup/dist
