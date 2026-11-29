@@ -14,7 +14,7 @@
 #include <time.h>
 #include "audio_test.h"
 #include "live_voice.h"
-#include "tailnet_spike.h"
+#include "device_activity.h"
 
 typedef struct { pthread_mutex_t mutex; } *SemaphoreHandle_t;
 typedef void *QueueHandle_t;
@@ -99,9 +99,7 @@ static QueueHandle_t xQueueCreate(unsigned count,size_t bytes) {
 static int xQueueReceive(QueueHandle_t queue,void *job,int wait) {
     (void)queue;(void)job;(void)wait;abort(); /* Old boot workers are not run. */
 }
-static int xQueueSend(QueueHandle_t queue,const void *job,int wait) {
-    (void)queue;(void)job;(void)wait;return pdTRUE;
-}
+
 static void *host_entry(void *arg) {
     self=arg;self->fn(self->arg);
     abort(); /* Production worker must suspend, never return. */
@@ -224,15 +222,6 @@ static void vTaskDelete(TaskHandle_t task) {
     assert(!pthread_join(task->thread,NULL));task->deleted=true;
     atomic_fetch_add(&deletes,1);free(task);
 }
-static SemaphoreHandle_t t_lock;
-static QueueHandle_t t_jobs;
-static tailnet_spike_status_t t_status;
-static uint64_t began,overall;
-static atomic_bool cancelled;
-static uint64_t now(void) {return 1000;}
-#define lock t_lock
-#define jobs t_jobs
-#define status t_status
 #include "audio-admission.inc"
 #undef lock
 #undef jobs
@@ -277,9 +266,7 @@ static void *concurrent_request(void *arg) {
     if(arg)audio_test_request(true);else live_voice_start();
     return NULL;
 }
-static void release_tailnet(void) {
-    assert(atomic_load(&owner)==1);atomic_store(&owner,0);
-}
+
 static atomic_bool gate_stop_ready,gate_stop_done;
 static void *gate_stop_actor(void *unused){
     (void)unused;atomic_store(&gate_stop_ready,true);live_voice_stop();
@@ -288,7 +275,7 @@ static void *gate_stop_actor(void *unused){
 int main(void) {
     (void)eTaskGetState;(void)vTaskDelete;(void)vTaskSuspend;
     (void)xQueueCreate;(void)xQueueReceive;(void)audio_worker;(void)voice_worker;
-    audio_tests_init();live_voice_init();t_lock=xSemaphoreCreateMutex();t_jobs=(void *)1;
+    audio_tests_init();live_voice_init();
     /* Real parent status mutex and production begin/end/Stop bodies:
      * whichever wins the mutex is the admission linearization point. */
     assert(live_voice_bridge_audio_begin());
@@ -305,8 +292,8 @@ int main(void) {
     assert(!a_task&&!v_task&&!a_status.busy&&!v_status.active&&a_status.volume==61);
     passed("boot-zero-workers-volume-retained");
     assert(!atomic_load(&opens)&&!atomic_load(&sessions));
-    atomic_store(&owner,1);audio_test_request(false);live_voice_start();
-    assert(!atomic_load(&creates));release_tailnet();passed("tailnet-ownership-rejects");
+    atomic_store(&owner,3);audio_test_request(false);live_voice_start();
+    assert(!atomic_load(&creates));atomic_store(&owner,0);passed("exclusive-ownership-rejects");
     for(unsigned module=0;module<2;module++) {
         prepare_job();fail_create=true;
         if(module==0)audio_test_request(false);else live_voice_start();
@@ -341,7 +328,7 @@ int main(void) {
         assert(audio?a_status.busy:v_status.active);
         reap_both(NULL);
         assert(atomic_load(&deletes)==d&&atomic_load(&owner)==2);
-        assert(tailnet_spike_start()==ESP_ERR_INVALID_STATE);
+        assert(!device_audio_acquire());
         atomic_store(&task->state,eReady);reap_both(NULL);
         assert(atomic_load(&deletes)==d&&atomic_load(&owner)==2);
         atomic_store(&task->state,eBlocked);reap_both(NULL);
@@ -350,22 +337,22 @@ int main(void) {
         passed("finished-running-ready-retains-admission");
         atomic_store(&allow_suspend,true);wait_state(task,eSuspended);
         if(job==1) {
-            assert(tailnet_spike_start()==ESP_OK);release_tailnet();
+            reap_both(NULL);assert(atomic_load(&owner)==0);
         } else concurrent_reap();
         assert(atomic_load(&deletes)==d+1&&atomic_load(&owner)==0);
         assert(release_after_delete==r+1&&!a_task&&!v_task);
         assert(!a_status.busy&&!v_status.active);deleting_audio=false;
         reap_both(NULL);assert(atomic_load(&deletes)==d+1);
         passed("suspended-delete-before-clear-release-no-double-delete");
-        assert(tailnet_spike_start()==ESP_OK);release_tailnet();
-        passed(audio?"audio-mic-then-tailnet":"voice-then-tailnet");
+        reap_both(NULL);assert(atomic_load(&owner)==0);
+        passed(audio?"audio-mic-then-audio-admission":"voice-then-audio-admission");
     }
     assert(atomic_load(&tones)==1&&atomic_load(&mics)==1&&atomic_load(&opens)==2&&atomic_load(&closes)==2&&atomic_load(&sessions)==1);
     prepare_job();cleanup_error=true;live_voice_start();complete_to_running(false);
     TaskHandle_t task=v_task;atomic_store(&allow_suspend,true);wait_state(task,eSuspended);
     /* Admission helper, not UI polling, must reap a finished voice worker. */
-    assert(tailnet_spike_audio_acquire());assert(!v_task&&!v_status.active&&v_status.state==LIVE_ERROR);
-    assert(!strcmp(v_status.message,"session error retained"));tailnet_spike_audio_release();
+    assert(device_audio_acquire());assert(!v_task&&!v_status.active&&v_status.state==LIVE_ERROR);
+    assert(!strcmp(v_status.message,"session error retained"));device_audio_release();
     passed("voice-error-preserved-next-audio-reaps");
     /* Force overlap during the unlocked bridge-reap interval; second caller
      * must not dispose, delete a task or release another owner's admission. */
@@ -386,10 +373,10 @@ int main(void) {
         task=v_task;complete_to_running(false);
         assert(atomic_load(&sessions)==count+1);
         atomic_store(&allow_suspend,true);wait_state(task,eSuspended);
-        assert(tailnet_spike_start()==ESP_OK);
+        reap_both(NULL);
         assert(!v_task&&!v_status.active&&atomic_load(&deletes)==d+1);
-        release_tailnet();
-        passed("forced-repeated-voice-finish-reap-tailnet");
+        assert(atomic_load(&owner)==0);
+        passed("forced-repeated-voice-finish-reap-audio-admission");
     }
     for(unsigned repeat=0;repeat<4;repeat++) {
         prepare_job();unsigned c=atomic_load(&creates),d=atomic_load(&deletes);
@@ -402,15 +389,14 @@ int main(void) {
         bool audio=a_task!=NULL;task=audio?a_task:v_task;
         assert(task);complete_to_running(audio);
         atomic_store(&allow_suspend,true);wait_state(task,eSuspended);
-        assert(tailnet_spike_start()==ESP_OK);
+        reap_both(NULL);
         assert(atomic_load(&deletes)==d+1&&!a_task&&!v_task);
-        release_tailnet();deleting_audio=false;
-        passed("concurrent-requests-one-worker-repeated-tailnet");
+        assert(atomic_load(&owner)==0);deleting_audio=false;
+        passed("concurrent-requests-one-worker-repeated-audio-admission");
     }
     assert(atomic_load(&creates)==atomic_load(&deletes));
     pthread_mutex_destroy(&a_lock->mutex);free(a_lock);
     pthread_mutex_destroy(&status_lock->mutex);free(status_lock);
-    pthread_mutex_destroy(&t_lock->mutex);free(t_lock);
     printf("PASS lifecycle total=%u; production lifecycle bodies, RTOS/hardware/session seams\n",cases);
     return 0;
 }

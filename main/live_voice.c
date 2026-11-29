@@ -1,5 +1,5 @@
 #include "live_voice.h"
-#include "tailnet_spike.h"
+#include "device_activity.h"
 #include "live_protocol.h"
 #include "assistant_config.h"
 #include "audio_test.h"
@@ -318,21 +318,21 @@ void live_voice_reap_finished(void) {
  if(worker_finished&&worker_task&&eTaskGetState(worker_task)==eSuspended) {
   vTaskDelete(worker_task);
   worker_task=NULL;worker_finished=false;status.active=false;
-  tailnet_spike_audio_release();
+  device_audio_release();
  }
  xSemaphoreGive(status_lock);
 }
 void live_voice_start(void) {
- if(!tailnet_spike_audio_acquire())return;
+ if(!device_audio_acquire())return;
  audio_test_status_t audio;audio_test_snapshot(&audio);
  xSemaphoreTake(status_lock,portMAX_DELAY);
- if(worker_task||status.active||audio.busy){tailnet_spike_audio_release();xSemaphoreGive(status_lock);return;}
+ if(worker_task||status.active||audio.busy){device_audio_release();xSemaphoreGive(status_lock);return;}
  worker_finished=false;status.active=true;status.seconds=0;status.state=LIVE_CONNECTING;
  strlcpy(status.message,"Preparing voice...",sizeof(status.message));atomic_store(&stop_requested,false);
  if(xTaskCreate(worker,"pet_live",12288,NULL,4,&worker_task)!=pdPASS) {
   worker_task=NULL;worker_finished=false;status.active=false;status.state=LIVE_ERROR;
   strlcpy(status.message,"Cannot start voice worker.",sizeof(status.message));
-  tailnet_spike_audio_release();
+  device_audio_release();
  }
  xSemaphoreGive(status_lock);
 }

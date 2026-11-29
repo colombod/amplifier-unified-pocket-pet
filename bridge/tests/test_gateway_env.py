@@ -61,8 +61,6 @@ JSON_TO_ENV = {
     "bind_host": "POCKET_GATEWAY_BIND_HOST",
     "port": "POCKET_GATEWAY_PORT",
     "host_header": "POCKET_GATEWAY_HOST_HEADER",
-    "tailnet_bind_host": "POCKET_GATEWAY_TAILNET_BIND_HOST",
-    "tailnet_fqdn": "POCKET_GATEWAY_TAILNET_FQDN",
     "tls_cert_file": "POCKET_GATEWAY_TLS_CERT_FILE",
     "tls_key_file": "POCKET_GATEWAY_TLS_KEY_FILE",
     "pet_token_sha256": "POCKET_GATEWAY_PET_TOKEN_SHA256",
@@ -91,8 +89,6 @@ def full_doc(base: Path, **changes: Any) -> dict[str, Any]:
     return config_doc(
         base,
         auth_root=str(base / "shared-auth"),
-        tailnet_bind_host="100.64.12.34",
-        tailnet_fqdn="gateway.example.test",
         model="gpt-live-2",
         voice="cedar",
         pet_token_sha256=[config_doc(base)["pet_token_sha256"][0], OTHER_HASH],
@@ -269,9 +265,13 @@ class LoadEnvConfigTest(ServerOfflineCase):
                     {f.name for f in dataclasses.fields(from_env)},
                     (set(doc) - {"version"}) | {
                         "session_id_short", "model", "voice", "provider_key_file",
-                        "provider_key_env", "auth_root", "tailnet_bind_host",
-                        "tailnet_fqdn"},
+                        "provider_key_env", "auth_root"},
                 )
+
+    def test_retired_listener_fields_in_a_private_file_keep_the_lan_configuration(self):
+        text = env_text(config_doc(self.base))
+        old = text + "POCKET_GATEWAY_TAILNET_BIND_HOST=100.64.0.8\nPOCKET_GATEWAY_TAILNET_FQDN=old.example.test\n"
+        self.assertEqual(gs.env_config_document(old), gs.env_config_document(text))
 
     def test_the_inline_key_equals_the_json_named_variable_and_is_a_hidden_secret(self):
         doc = full_doc(self.base, provider_key_file=..., provider_key_env=INLINE)
@@ -307,8 +307,8 @@ class LoadEnvConfigTest(ServerOfflineCase):
                              "POCKET_GATEWAY_BIND_HOST=0.0.0.0"),
                 "config_invalid",
             ),
-            "tailnet half set": (
-                good + "POCKET_GATEWAY_TAILNET_BIND_HOST=100.64.12.34\n",
+            "unknown setting": (
+                good + "POCKET_GATEWAY_UNKNOWN=unused\n",
                 "config_invalid",
             ),
             "uppercase short8": (
@@ -574,8 +574,7 @@ class StartupLineFlushTest(ServerOfflineCase):
         super().setUp()
         self.fx = StateFixture(self.base)
 
-    def run_gateway(self, path: Path, stdout: Any, *, env_file: bool,
-                    retrying: bool = False) -> tuple[int, list[str], str]:
+    def run_gateway(self, path: Path, stdout: Any, *, env_file: bool) -> tuple[int, list[str], str]:
         """Serve once; return (exit code, what a reader saw WHILE it ran, stderr)."""
         spies = Spies()
         deps = spies.deps(FakeLoopClock())
@@ -585,16 +584,6 @@ class StartupLineFlushTest(ServerOfflineCase):
             seen.append(stdout.arrived() if isinstance(stdout, PipeStream) else "")
 
         deps.wait_for_shutdown = wait
-        if retrying:
-            async def close() -> None:
-                return None
-
-            async def start_site(_handler: Any, _cfg: Any, _ctx: Any) -> Any:
-                handle = gsv._SiteHandle(close, lambda: None)
-                handle.tailnet_state = "retrying"
-                return handle
-
-            deps.start_site = start_site
         err = io.StringIO()
         code = gsv.serve_main(
             path, env={}, stderr=err, deps=deps, env_file=env_file,
@@ -627,14 +616,6 @@ class StartupLineFlushTest(ServerOfflineCase):
                 pipe.close()
                 self.assertEqual(pipe.arrived(), "gateway: stopped\n")
 
-    def test_the_tailnet_retrying_line_is_flushed_with_it(self):
-        path = self.fx.build(cfg={"tailnet_bind_host": "100.64.12.34",
-                                  "tailnet_fqdn": "gateway.example.test"})
-        pipe = PipeStream(self)
-        code, seen, err = self.run_gateway(path, pipe, env_file=False, retrying=True)
-        self.assertEqual((code, err), (0, ""))
-        self.assertEqual(
-            seen, [self.LISTENING + "gateway: Tailnet address unavailable; retrying\n"])
 
     def test_a_failing_flush_never_stops_a_listening_gateway(self):
         class Unflushable(io.StringIO):
@@ -730,13 +711,13 @@ class ChangedDuringReadTest(ServerOfflineCase):
 
     def test_an_env_file_cut_down_to_a_valid_prefix_is_refused(self):
         # The reported case: the prefix is a complete, valid settings text on its own
-        # (only the optional Tailnet lines are lost), yet it must not be accepted.
-        doc = config_doc(self.base, tailnet_bind_host="100.64.12.34",
-                         tailnet_fqdn="gateway.example.test")
-        text = env_text(doc)
-        cut = len(text[:text.index("POCKET_GATEWAY_TAILNET_BIND_HOST=")].encode("utf-8"))
-        prefix_cfg = gs.parse_config(gs.env_config_document(text.encode()[:cut].decode())[0])
-        self.assertIsNone(prefix_cfg.tailnet_bind_host)  # valid, and silently different
+        # (only the optional voice line is lost), yet it must not be accepted.
+        doc = config_doc(self.base)
+        doc.pop("voice", None)
+        prefix = env_text(doc)
+        text = prefix + "POCKET_GATEWAY_VOICE=alloy\n"
+        cut = len(prefix.encode("utf-8"))
+        prefix_cfg = gs.parse_config(gs.env_config_document(prefix)[0])
         path = self.fresh("cut.env", text)
         with self.during_read(lambda: os.truncate(path, cut)):
             with self.assertRaises(gsv.StartupError) as ctx:
@@ -1292,7 +1273,7 @@ class EnvDocumentsTest(OfflineTestCase):
             "\n### Move an existing JSON-configured service to `.env`\n", 1)[1].split(
             "\n## Install and start\n", 1)
         install, rest = rest.split("\n### Check the current start\n", 1)
-        check, rest = rest.split("\n## Optional LAN and Tailnet listeners\n", 1)
+        check, rest = rest.split("\n## Operate and inspect\n", 1)
         return {"move": move, "install": install, "check": check, "all": readme}
 
     def test_the_time_is_noted_before_the_start_command_in_both_start_paths(self):

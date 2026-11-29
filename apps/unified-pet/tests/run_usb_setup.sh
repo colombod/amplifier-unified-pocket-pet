@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 parts = []
 for source, signature in [
-    ("main/setup_tailscale.h", "static inline cJSON *setup_parse_json("),
+    ("main/setup_json.h", "static inline cJSON *setup_parse_json("),
     ("main/network.c", "void network_usb_setup("),
 ]:
     text = Path(source).read_text()

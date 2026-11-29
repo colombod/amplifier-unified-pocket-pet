@@ -5,7 +5,23 @@
 #include <string.h>
 #include <math.h>
 #include <stdio.h>
-#include "setup_unified.h"
+static inline bool setup_bridge_host_valid(const char *host) {
+    size_t n=strnlen(host,64),label=0;bool dot=false,alpha=false;
+    if(!n || n>63 || host[0]=='-' || host[n-1]=='-' || host[n-1]=='.')return false;
+    for(size_t i=0;i<n;i++) {
+        char c=host[i];
+        if(c=='.') {
+            if(!label || host[i-1]=='-' || host[i+1]=='-')return false;
+            dot=true;label=0;
+        } else {
+            if(!((c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='-'))return false;
+            if(c>='a'&&c<='z')alpha=true;
+            if(++label>63)return false;
+        }
+    }
+    return dot && alpha && label>0;
+}
+
 /* Include after nvs.h/cJSON.h. The supplied handle MUST be storage.own in
  * unified_pet. No legacy reads, networking, activation or credential logging. */
 typedef struct {
@@ -49,7 +65,7 @@ static inline bool setup_bridge_token_valid(const char *s) {
 }
 static inline bool setup_bridge_valid(const setup_bridge_t *v) {
     if(!v||v->version!=1||v->enabled>1||v->reserved||!v->port||
-       !memchr(v->fqdn,0,sizeof(v->fqdn))||!setup_unified_host_valid(v->fqdn))return false;
+       !memchr(v->fqdn,0,sizeof(v->fqdn))||!setup_bridge_host_valid(v->fqdn))return false;
     char ip[16];uint8_t parsed[4];
     snprintf(ip,sizeof(ip),"%u.%u.%u.%u",v->ip[0],v->ip[1],v->ip[2],v->ip[3]);
     return setup_bridge_ip(ip,parsed);
@@ -150,7 +166,7 @@ static inline esp_err_t setup_bridge_save(nvs_handle_t h,cJSON *j,bool *token_sa
     if(!shape||!cJSON_IsString(a)||strcmp(a->valuestring,"bridge_gateway")||!cJSON_IsBool(en)||
        !cJSON_IsString(ip)||!cJSON_IsNumber(port)||!isfinite(port->valuedouble)||
        port->valuedouble<1||port->valuedouble>65535||port->valuedouble!=(int)port->valuedouble||
-       !cJSON_IsString(fq)||!setup_unified_host_valid(fq->valuestring)||
+       !cJSON_IsString(fq)||!setup_bridge_host_valid(fq->valuestring)||
        (t&&!cJSON_IsString(t))||(cl&&!cJSON_IsBool(cl))||!setup_bridge_ip(ip->valuestring,next.ip))goto done;
     bool clear=cJSON_IsTrue(cl),replace=t&&t->valuestring[0];
     if((replace&&!setup_bridge_token_valid(t->valuestring))||(clear&&replace))goto done;

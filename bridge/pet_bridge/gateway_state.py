@@ -815,9 +815,8 @@ _ENV_NAME_RE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 _PORT_RE = re.compile(r"[1-9][0-9]{0,4}")
 _ALLOWED_NETWORKS = tuple(
     ipaddress.IPv4Network(net)
-    for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10")
+    for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
 )
-_TAILNET_NETWORK = ipaddress.IPv4Network("100.64.0.0/10")
 _CONFIG_REQUIRED = frozenset(
     {
         "version",
@@ -836,7 +835,6 @@ _CONFIG_REQUIRED = frozenset(
 _CONFIG_OPTIONAL = frozenset(
     {
         "model", "voice", "provider_key_file", "provider_key_env", "auth_root",
-        "tailnet_bind_host", "tailnet_fqdn",
     }
 )
 _PATH_MAX = 4096
@@ -864,12 +862,10 @@ class GatewayConfig:
     # Existing shared private credentials may live outside state_root/journal.
     # This selects their location, never rebinds/copies/re-pairs or grants access.
     auth_root: str | None = field(default=None, repr=False)
-    tailnet_bind_host: str | None = None
-    tailnet_fqdn: str | None = None
 
 
 def _private_ipv4(value: Any) -> bool:
-    """Exact-form IPv4 literal inside RFC1918 or CGNAT (never 0.0.0.0 or loopback)."""
+    """Exact-form IPv4 literal inside RFC1918 (never 0.0.0.0 or loopback)."""
     if not isinstance(value, str):
         return False
     try:
@@ -886,33 +882,6 @@ def _host_header_ok(value: Any) -> bool:
     if not _private_ipv4(ip):
         return False
     return not sep or (_PORT_RE.fullmatch(port) is not None and int(port) <= 65535)
-
-
-def _tailnet_fqdn_ok(value: Any) -> bool:
-    """The device's lowercase dotted certificate hostname, never an IP or URL."""
-    if not isinstance(value, str) or not 1 <= len(value) <= 63:
-        return False
-    labels = value.split(".")
-    return (
-        len(labels) >= 2
-        and any("a" <= char <= "z" for char in value)
-        and all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", label)
-                is not None for label in labels)
-    )
-
-
-def _tailnet_binding_ok(doc: dict[str, Any]) -> bool:
-    if "tailnet_bind_host" not in doc or "tailnet_fqdn" not in doc:
-        return "tailnet_bind_host" not in doc and "tailnet_fqdn" not in doc
-    address = doc["tailnet_bind_host"]
-    if not _private_ipv4(address) or not _tailnet_fqdn_ok(doc["tailnet_fqdn"]):
-        return False
-    ip = ipaddress.IPv4Address(address)
-    return (
-        ip in _TAILNET_NETWORK
-        and ip not in (_TAILNET_NETWORK.network_address, _TAILNET_NETWORK.broadcast_address)
-        and address != doc["bind_host"]
-    )
 
 
 def _abs_path(value: Any) -> bool:
@@ -958,7 +927,6 @@ def _config_defects(doc: dict[str, Any]) -> bool:
         _private_ipv4(doc["bind_host"]),
         type(doc["port"]) is int and 1024 <= doc["port"] <= 65535,
         _host_header_ok(doc["host_header"]),
-        _tailnet_binding_ok(doc),
         _abs_path(doc["tls_cert_file"]) and _abs_path(doc["tls_key_file"]),
         _tokens_ok(doc["pet_token_sha256"]),
         _matches(_MODEL_RE, doc.get("model", DEFAULT_MODEL)),
@@ -981,7 +949,8 @@ def parse_config(doc: Any) -> GatewayConfig:
     invalid = GatewayProtocolError("config_invalid")
     if not isinstance(doc, dict):
         raise invalid
-    keys = set(doc)
+    # Older private JSON files can keep the retired listener pair during upgrade.
+    keys = set(doc) - {"tailnet_bind_host", "tailnet_fqdn"}
     if not _CONFIG_REQUIRED <= keys <= _CONFIG_REQUIRED | _CONFIG_OPTIONAL:
         raise invalid
     if ("provider_key_file" in doc) == ("provider_key_env" in doc):
@@ -1008,8 +977,6 @@ def parse_config(doc: Any) -> GatewayConfig:
         provider_key_file=doc.get("provider_key_file"),
         provider_key_env=doc.get("provider_key_env"),
         auth_root=doc.get("auth_root"),
-        tailnet_bind_host=doc.get("tailnet_bind_host"),
-        tailnet_fqdn=doc.get("tailnet_fqdn"),
     )
 
 
@@ -1029,14 +996,14 @@ _ENV_TEXT = {
     "POCKET_GATEWAY_SESSION_LABEL": "session_label",
     "POCKET_GATEWAY_BIND_HOST": "bind_host",
     "POCKET_GATEWAY_HOST_HEADER": "host_header",
-    "POCKET_GATEWAY_TAILNET_BIND_HOST": "tailnet_bind_host",
-    "POCKET_GATEWAY_TAILNET_FQDN": "tailnet_fqdn",
     "POCKET_GATEWAY_TLS_CERT_FILE": "tls_cert_file",
     "POCKET_GATEWAY_TLS_KEY_FILE": "tls_key_file",
     "POCKET_GATEWAY_MODEL": "model",
     "POCKET_GATEWAY_VOICE": "voice",
     "POCKET_GATEWAY_PROVIDER_KEY_FILE": "provider_key_file",
 }
+# Read and discard these two retired fields when upgrading a private .env file.
+_RETIRED_ENV_NAMES = {"POCKET_GATEWAY_TAILNET_BIND_HOST", "POCKET_GATEWAY_TAILNET_FQDN"}
 ENV_CONFIG_NAMES = frozenset(_ENV_TEXT) | frozenset(_ENV_INT) | {_ENV_TOKENS, ENV_PROVIDER_KEY}
 _ENV_LINE_RE = re.compile(r"([A-Z][A-Z0-9_]{0,63})=(.*)")
 _ENV_EDGE = frozenset(" \"'")
@@ -1070,7 +1037,7 @@ def env_config_document(text: Any) -> tuple[dict[str, Any], str | None]:
         if match is None:
             raise invalid
         name, value = match.group(1), match.group(2)
-        if name not in ENV_CONFIG_NAMES or name in values or not value:
+        if (name not in ENV_CONFIG_NAMES and name not in _RETIRED_ENV_NAMES) or name in values or not value:
             raise invalid
         if value[0] in _ENV_EDGE or value[-1] in _ENV_EDGE or " #" in value:
             raise invalid
@@ -1078,6 +1045,8 @@ def env_config_document(text: Any) -> tuple[dict[str, Any], str | None]:
     doc: dict[str, Any] = {}
     inline_key: str | None = None
     for name, value in values.items():
+        if name in _RETIRED_ENV_NAMES:
+            continue
         if name in _ENV_INT:
             if _PORT_RE.fullmatch(value) is None:
                 raise invalid

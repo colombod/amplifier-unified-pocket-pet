@@ -2,15 +2,14 @@
 
 The deliverable is the pocket voice interface to Unified, not a diagnostic app.
 Keep the pet, one primary voice control, honest connection/voice state and useful
-Settings. Do not add an extra Stop button or expose Tailscale probes, numeric
+Settings. Do not add an extra Stop button or expose numeric
 transport counters, speaker-tone/recording tests or test instructions in normal
 screens. Preserve cancellation and exact send authorization without making
 cosmetic cleanup an automatic-send change. Reuse test code off the user path.
 Report source-only, built, installed and physically demonstrated changes separately.
 
 Own app behavior, configuration, generated assets and output here. Never include
-or symlink root `main/`. Only named repository components (`pet_tls`,
-`pet_touch_calibration`, TailTiny/WireGuard) and pinned managed/SDK dependencies
+or symlink root `main/`. Only named repository components (`pet_touch_calibration`) and pinned managed/SDK dependencies
 are shared; vendor security fixes are read-only.
 
 Keep partitions and legacy record layouts compatible. Read legacy setup/audio
@@ -20,14 +19,13 @@ selects `unified_pet` with read-only legacy-map fallback, no migration.
 
 Use `sh scripts/build.sh` from any directory (offline cached Docker image only).
 Run `sh tests/run_native.sh <absolute-output>` inside the pinned SDK, and both
-local Node setup suites. Canonical TLS/HTTP/touch tests are repository
+local Node setup suites. Canonical touch tests are repository
 `tests/run_shared.sh <absolute-output>` with `PET_TLS_HOST_LIB` pointing to the
 approved host mbedTLS cache. `sh tests/link_rig/run_link_rig.sh <fresh-absolute-output> sdkconfig all` runs the
 production voice owner and transport on the pinned lwIP/TLS/WebSocket stack
 over an impaired link (network-less container with a tap device); rerun it when
 `bridge_voice.c`, `bridge_transport.c` or TCP/TLS/WebSocket settings change.
-Run `python3 tests/isolation_test.py --baseline
-<private-baseline>` before completion. Builds are not physical qualification;
+Run `python3 tests/isolation_test.py` before completion. Builds are not physical qualification;
 microphone/repeatability work and authenticated Unified integration are separate.
 
 ## Measured on the device (November 2026): do not relearn these
@@ -83,7 +81,7 @@ Console and bench build
   of the last three calls, kept until reboot), `voice scan`, `voice drop` (leave the
   access point), and per-call switches.
   Reports are counts and timings only. The bench build's sdkconfig lives in
-  `build-bench/`; the root `.gitignore` is hash-pinned by the isolation test.
+  `build-bench/`.
 - The normal binary must contain no bench strings; `tests/run_bridge_native.sh` and
   `scripts/build.sh` check this.
 
@@ -91,7 +89,4 @@ Testing
 - The link rig and the native suites replace the CPU, scheduler, codec, display and
   radio. They cannot show any of the faults above. Reproduce on the pet first.
 - Test the first call after a restart explicitly: it has been the failing one.
-- `tests/isolation_test.py` fails on a missing `.superpowers/sdd/.gitignore` and
-  stops there; its pinned hashes of both AGENTS.md files were already stale before
-  this work. Its three other tests pass and must keep passing.
 - One SDK build at a time, pinned local image, no network.

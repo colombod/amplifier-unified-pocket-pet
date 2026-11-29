@@ -30,7 +30,7 @@ Modes (none is default; a mode must be named):
   loopback-test  127.0.0.1 only, explicit synthetic TLS files and token hash.
   lan            the existing gateway configuration through the gateway's own
                  loader, plus --confirm-bind IP:PORT and --pet-ip. RFC1918 only,
-                 no tailnet listener.
+                 one LAN listener.
 """
 from __future__ import annotations
 
@@ -238,7 +238,7 @@ def plan_loopback(a: argparse.Namespace, srv: Any, gs: Any) -> Plan:
         raise Refuse("tls_refused") from None
     cfg = types.SimpleNamespace(
         host_header=f"{LOOPBACK}:{a.port}", bind_host=LOOPBACK, port=a.port,
-        tailnet_bind_host=None, tailnet_fqdn=None, pet_token_sha256=(text,),
+        pet_token_sha256=(text,),
         model=gs.DEFAULT_MODEL, voice=gs.DEFAULT_VOICE,
     )
     return Plan(cfg, LOOPBACK, a.port, LOOPBACK, ctx)
@@ -260,7 +260,7 @@ def plan_lan(a: argparse.Namespace, srv: Any) -> Plan:
     if not is_rfc1918(a.pet_ip) or a.pet_ip == cfg.bind_host:
         raise Refuse("pet_ip_refused")
     cfg = dataclasses.replace(
-        cfg, tailnet_bind_host=None, tailnet_fqdn=None, provider_key_file=None, provider_key_env=None
+        cfg, provider_key_file=None, provider_key_env=None
     )
     try:
         ctx = srv.build_server_ssl_context(Path(cfg.tls_cert_file), Path(cfg.tls_key_file))

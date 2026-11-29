@@ -778,19 +778,8 @@ class PreDialUncertaintyFlowTest(flow.FlowCase):
         await asyncio.wait_for(recovered, 5)
         await until(lambda: not self.gw.busy)
 
-    async def _cross_route_uncertainty_and_startup(self, first_tailnet, aged=False):
-        self.gw._cfg = srv.make_cfg(
-            self.base, session_id=flow.SESSION_ID,
-            tailnet_bind_host="100.64.12.34", tailnet_fqdn="gateway.example.test",
-        )
-        lan = srv.request_for(
-            transport=srv.transport_for(local=("10.1.2.3", 8941))
-        )
-        tail = srv.request_for(
-            host="gateway.example.test:8941",
-            transport=srv.transport_for(local=("100.64.12.34", 8941)),
-        )
-        first_route, other_route = (tail, lan) if first_tailnet else (lan, tail)
+    async def _lan_uncertainty_and_startup(self, aged=False):
+        first_route, other_route = srv.request_for(), srv.request_for()
         self.client.post_response = flow.Response(504, b"")
         gate = self.hold_posts()
         device = gf.FakeDeviceLink(self.clock)
@@ -865,7 +854,6 @@ class PreDialUncertaintyFlowTest(flow.FlowCase):
         fixture.write("provider.key", gf.KEY_CANARY)
         cfg = srv.config_doc(
             self.base, state_root=str(self.base), session_id=flow.SESSION_ID,
-            tailnet_bind_host="100.64.12.34", tailnet_fqdn="gateway.example.test",
         )
         config_path = fixture.write("config.json", json.dumps(cfg))
         spies = srv.Spies()
@@ -942,24 +930,17 @@ class PreDialUncertaintyFlowTest(flow.FlowCase):
             self.assertEqual(held.journal.get(name)["state"], "ACCEPTED")
             self.assertEqual(len(attaches), 3)
 
-    async def test_uncertainty_from_lan_refuses_tailnet_before_and_after_startup(self):
-        await self._cross_route_uncertainty_and_startup(False)
+    async def test_uncertainty_on_lan_refuses_replay_before_and_after_startup(self):
+        await self._lan_uncertainty_and_startup()
 
-    async def test_uncertainty_from_tailnet_refuses_lan_before_and_after_startup(self):
-        await self._cross_route_uncertainty_and_startup(True)
 
-    async def test_aged_lan_uncertainty_tombstone_refuses_tailnet_after_startup(self):
-        await self._cross_route_uncertainty_and_startup(False, aged=True)
+    async def test_aged_lan_uncertainty_tombstone_refuses_replay_after_startup(self):
+        await self._lan_uncertainty_and_startup(aged=True)
 
-    async def test_aged_tailnet_uncertainty_tombstone_refuses_lan_after_startup(self):
-        await self._cross_route_uncertainty_and_startup(True, aged=True)
 
     async def test_healthy_real_startup_allows_provider_without_a_send(self):
         fixture = srv.StateFixture(self.base)
-        path = fixture.build(cfg={
-            "tailnet_bind_host": "100.64.12.34",
-            "tailnet_fqdn": "gateway.example.test",
-        })
+        path = fixture.build()
         spies = srv.Spies()
         spies.unified = RestartClient()
         deps = spies.deps(self.clock)
@@ -970,10 +951,7 @@ class PreDialUncertaintyFlowTest(flow.FlowCase):
         device = gf.FakeDeviceLink(self.clock)
         held.gateway._ws_factory = srv.FakeServerWS
         held.gateway._device_factory = lambda *_: device
-        request = srv.request_for(
-            host="gateway.example.test:8941",
-            transport=srv.transport_for(local=("100.64.12.34", 8941)),
-        )
+        request = srv.request_for()
         values = []
         original = held.ops.pre_dial_admission
 

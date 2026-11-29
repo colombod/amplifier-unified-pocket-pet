@@ -21,24 +21,8 @@ for name in setup_address live_protocol network_retry device_power; do
     -I main "tests/${name}_test.c" -lm -o "$out/$name"
   "$out/$name"
 done
-sh tests/run_enrollment.sh "$out/enrollment"
-sh tests/run_spike.sh "$out/spike"
 sh tests/run_audio_lifecycle.sh "$out/audio-lifecycle"
 sh tests/run_voice_pipeline.sh "$out/voice"
-sh tests/run_peer_diag.sh "$out/peer-diag"
-sh tests/run_tcp.sh "$out/tcp"
-sh tests/run_wg_rx.sh "$out/wg-rx"
-cc -Wall -Wextra -Werror -g -fsanitize=address,undefined -fno-omit-frame-pointer \
-  -I main -I "$IDF_PATH/components/json/cJSON" tests/setup_tailscale_test.c \
-  "$IDF_PATH/components/json/cJSON/cJSON.c" -o "$out/setup_tailscale"
-"$out/setup_tailscale"
-for name in tailnet_storage tailnet_policy; do
-  cc -Wall -Wextra -Werror -g -fsanitize=address,undefined -fno-omit-frame-pointer \
-    -I main -I "$PET_REPO/components/pet_tls/include" -I "$PET_REPO/components/tailtiny/include" -I "$PET_REPO/components/tailtiny/src" \
-    -I "$IDF_PATH/components/json/cJSON" "tests/${name}_test.c" \
-    "$IDF_PATH/components/json/cJSON/cJSON.c" "$PET_REPO/components/tailtiny/src/x25519.c" -o "$out/$name"
-  "$out/$name"
-done
 sh tests/run_attention.sh "$out/inbox"
 sh tests/run_usb_setup.sh "$out/usb-setup"
 sh tests/run_storage.sh "$out/storage"

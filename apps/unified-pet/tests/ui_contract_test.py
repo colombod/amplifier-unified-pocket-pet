@@ -53,7 +53,6 @@ class PetUI(unittest.TestCase):
         self.assertIn("touch_calibration_begin()", SOURCE)
         self.assertIn("network_open_setup()", SOURCE)
         self.assertIn("if(lv_image_get_src(pet)!=&frames[frame]) lv_image_set_src(pet,&frames[frame]);", SOURCE)
-        self.assertIn("tailnet_spike_snapshot(&tn)", SOURCE)  # Admission intact.
 
     def test_artwork_binding_and_animation_cadence_are_unchanged(self):
         self.assertIn('asm("_binary_amplifier_assistant_rgb565_start")', SOURCE)
@@ -152,7 +151,7 @@ class PetUI(unittest.TestCase):
         accept = SOURCE.split("static void power_accept(",1)[1].split("\n}",1)[0]
         effect = accept.index("device_power_confirmed(")
         for check in ("power_touch_ready()", "power_touch_accept(&power_touch)",
-                      "tailnet_spike_power_claim()", "network_power_claim()"):
+                      "device_power_claim()", "network_power_claim()"):
             self.assertLess(accept.index(check),effect)
         self.assertNotRegex(accept,r"(live_voice_|bridge_voice_|nvs_)")
 

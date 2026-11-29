@@ -20,7 +20,8 @@
 #include "attention.h"
 #include "live_voice.h"
 #include "touch_calibration.h"
-#include "tailnet_spike.h"
+#include "device_activity.h"
+#include "usb_setup.h"
 #include "device_power.h"
 #include "power_input.h"
 
@@ -335,12 +336,12 @@ static void power_accept(lv_event_t *event) {
     /* Recheck at the actual confirmation. Voice retains the media claim
      * through task reaping, including unproven teardown (even if mic off).
      * No stop, cancel, queue drain, or new session is triggered here. */
-    if(!tailnet_spike_power_claim()) {
+    if(!device_power_claim()) {
         power_notice("Pet is busy","Turn off the mic and wait for audio to close, then try again.");
         return;
     }
     if(!network_power_claim()) {
-        tailnet_spike_power_release();
+        device_power_release();
         power_notice("Pet is busy","Wait for Wi-Fi or phone setup to finish, then try again.");
         return;
     }
@@ -357,7 +358,7 @@ static void power_refresh(lv_timer_t *timer) {
         power_result_t result=device_power_result();
         if(result==POWER_PENDING)return;
         network_power_release();
-        tailnet_spike_power_release();
+        device_power_release();
         power_running=false;
         if(result==POWER_BOOT_HELD)
             power_notice("Restart not performed","Release BOOT, then try again.");
@@ -395,7 +396,7 @@ static void refresh_wifi_picker(const network_status_t *status,const char *conne
             lv_label_set_text(lv_obj_get_child(row,0),shown);
         }
         lv_obj_remove_flag(row,LV_OBJ_FLAG_HIDDEN);
-        if(status->joining || status->setup_paused)lv_obj_add_state(row,LV_STATE_DISABLED);
+        if(status->joining)lv_obj_add_state(row,LV_STATE_DISABLED);
         else lv_obj_remove_state(row,LV_STATE_DISABLED);
     }
     displayed_wifi=known;
@@ -403,7 +404,6 @@ static void refresh_wifi_picker(const network_status_t *status,const char *conne
     const char *note=connection;
     if(!known.count)note="Add your first network using phone or USB setup.";
     else if(status->joining)note="Connecting to Wi-Fi...";
-    else if(status->setup_paused)note="Wi-Fi is busy. Try again shortly.";
     else if(picker_error[0])note=picker_error;
     else if(status->switch_result==WIFI_SWITCH_READ_FAILED)note="Could not read saved Wi-Fi settings.";
     else if(status->switch_result==WIFI_SWITCH_UNSAVED)note="Connected, but the selection could not be saved.";
@@ -419,8 +419,6 @@ static void refresh(lv_timer_t *timer) {
     audio_test_reap_finished();live_voice_reap_finished();
     audio_test_status_t a;audio_test_snapshot(&a);
     live_status_t voice;live_voice_snapshot(&voice);
-    tailnet_spike_status_t tn;tailnet_spike_snapshot(&tn);
-    bool tailnet_busy=tn.active||!tn.cleaned_up;
     bool releasing=voice.state==LIVE_CLOSING&&!voice.active;
     bool closing=releasing||(voice.active&&voice.state==LIVE_CLOSING);
     bool connecting=voice.active&&voice.state==LIVE_CONNECTING;
@@ -436,12 +434,12 @@ static void refresh(lv_timer_t *timer) {
     }
     if(voice.active)lv_obj_add_state(settings_gear,LV_STATE_DISABLED);
     else lv_obj_remove_state(settings_gear,LV_STATE_DISABLED);
-    if(releasing||tailnet_busy||(a.busy && !voice.active))lv_obj_add_state(talk_button,LV_STATE_DISABLED);
+    if(releasing||(a.busy && !voice.active))lv_obj_add_state(talk_button,LV_STATE_DISABLED);
     else lv_obj_remove_state(talk_button,LV_STATE_DISABLED);
     char text[96];
     snprintf(text,sizeof(text),"Volume %d%%",a.volume);
     update_label(volume_label,text);
-    if(a.busy||tailnet_busy)lv_obj_add_state(audio_back,LV_STATE_DISABLED);
+    if(a.busy)lv_obj_add_state(audio_back,LV_STATE_DISABLED);
     else lv_obj_remove_state(audio_back,LV_STATE_DISABLED);
     network_status_t s;network_snapshot(&s);
     const char *signal=s.rssi>=-55?"excellent":s.rssi>=-67?"good":s.rssi>=-75?"fair":"weak";
@@ -485,10 +483,10 @@ static void refresh(lv_timer_t *timer) {
     bool home=!visible&&!teach_screen&&lv_obj_has_flag(inbox_panel,LV_OBJ_FLAG_HIDDEN)&&lv_obj_has_flag(settings_panel,LV_OBJ_FLAG_HIDDEN)&&
         lv_obj_has_flag(audio_panel,LV_OBJ_FLAG_HIDDEN)&&lv_obj_has_flag(power_panel,LV_OBJ_FLAG_HIDDEN)&&
         (!calibration_panel||lv_obj_has_flag(calibration_panel,LV_OBJ_FLAG_HIDDEN));
-    bool ready=home&&!s.setup&&!s.setup_paused&&s.connected&&!s.joining&&s.bridge_valid&&s.bridge_enabled&&s.bridge_token_saved&&
-        !voice.active&&!releasing&&!tailnet_busy&&!a.busy;
+    bool ready=home&&!s.setup&&s.connected&&!s.joining&&s.bridge_valid&&s.bridge_enabled&&s.bridge_token_saved&&
+        !voice.active&&!releasing&&!a.busy;
     bool configured=s.connected&&!s.joining&&s.bridge_valid&&s.bridge_enabled&&s.bridge_token_saved;
-    bool inbox_allowed=configured&&!s.setup&&!voice.active&&!tailnet_busy&&!power_running;
+    bool inbox_allowed=configured&&!s.setup&&!voice.active&&!power_running;
     attention_allow(inbox_allowed);
     if(home&&attention_pending()&&configured&&!voice.active)lv_obj_clear_flag(inbox_link,LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(inbox_link,LV_OBJ_FLAG_HIDDEN);
@@ -538,7 +536,7 @@ void app_main(void) {
     /* Never erase user settings as an automatic response to an NVS error. */
     ESP_ERROR_CHECK(nvs_flash_init());wake_init();
     network_init();audio_tests_init();live_voice_init();
-    ESP_ERROR_CHECK(tailnet_spike_init());attention_init();
+    ESP_ERROR_CHECK(usb_setup_init());attention_init();
     lv_display_t *display=bsp_display_start();assert(display);
     ESP_ERROR_CHECK(bsp_display_backlight_on());
     bsp_display_lock(0);
@@ -623,7 +621,7 @@ void app_main(void) {
     settings_panel=lv_obj_create(screen);lv_obj_set_size(settings_panel,368,448);lv_obj_center(settings_panel);
     lv_obj_set_style_bg_color(settings_panel,lv_color_hex(0x0f172a),0);lv_obj_set_style_border_width(settings_panel,0,0);
     lv_obj_set_style_pad_all(settings_panel,0,0);lv_obj_remove_flag(settings_panel,LV_OBJ_FLAG_SCROLLABLE);
-    label(settings_panel,"Settings",340,0,14,&lv_font_montserrat_22);
+    label(settings_panel,"Settings · LAN only",340,0,14,&lv_font_montserrat_22);
     settings_connection=label(settings_panel,"",330,0,52,&lv_font_montserrat_16);
     /* One line: a name too wide for it ends in dots and never moves the lines below. */
     lv_label_set_long_mode(settings_connection,LV_LABEL_LONG_MODE_DOTS);

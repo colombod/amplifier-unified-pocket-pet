@@ -3,7 +3,7 @@
  * This adapter owns its codec/I2S resources; the shared BSP I2C bus stays alive.
  */
 #include "audio_test.h"
-#include "tailnet_spike.h"
+#include "device_activity.h"
 #include <stdio.h>
 #include <assert.h>
 #include <stdlib.h>
@@ -225,20 +225,20 @@ void audio_test_reap_finished(void) {
  if(worker_finished&&worker_task&&eTaskGetState(worker_task)==eSuspended) {
   vTaskDelete(worker_task);
   worker_task=NULL;worker_finished=false;status.busy=false;
-  tailnet_spike_audio_release();
+  device_audio_release();
  }
  xSemaphoreGive(lock);
 }
 void audio_test_request(bool mic) {
- if(!tailnet_spike_audio_acquire())return;
+ if(!device_audio_acquire())return;
  xSemaphoreTake(lock,portMAX_DELAY);
- if(worker_task||status.busy){tailnet_spike_audio_release();xSemaphoreGive(lock);return;}
+ if(worker_task||status.busy){device_audio_release();xSemaphoreGive(lock);return;}
  pending_mic=mic;worker_finished=false;status.busy=true;
  strlcpy(status.message,"Preparing audio...",sizeof(status.message));
  if(xTaskCreate(worker,"audio_test",6144,NULL,4,&worker_task)!=pdPASS) {
   worker_task=NULL;worker_finished=false;status.busy=false;
   strlcpy(status.message,"Cannot start audio worker.",sizeof(status.message));
-  tailnet_spike_audio_release();
+  device_audio_release();
  }
  xSemaphoreGive(lock);
 }

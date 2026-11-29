@@ -291,8 +291,8 @@ void audio_stream_close(audio_session_t *p) {
     assert(p==&codec&&atomic_load(&capture_exits)&&atomic_load(&playback_exits));
     assert(atomic_exchange(&opens,0)==1);atomic_fetch_add(&closes,1);
 }
-static bool tailnet_spike_audio_acquire(void) {bool old=false;return atomic_compare_exchange_strong(&admission,&old,true);}
-static void tailnet_spike_audio_release(void) {assert(!worker_task&&!atomic_load(&opens));assert(atomic_exchange(&admission,false));}
+static bool device_audio_acquire(void) {bool old=false;return atomic_compare_exchange_strong(&admission,&old,true);}
+static void device_audio_release(void) {assert(!worker_task&&!atomic_load(&opens));assert(atomic_exchange(&admission,false));}
 static void network_snapshot(network_status_t *p) {*p=(network_status_t){true,true};}
 static int bridge_mode,bridge_runs,key_reads;
 static bool bridge_cleanup_held,bridge_reap_publish;

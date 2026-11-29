@@ -25,12 +25,13 @@ function render() {
   $("usePet").disabled = busy;
   $("settings").disabled = busy || !confirmed;
   $("settings").hidden = !confirmed;
+  $("disconnect").disabled = busy;
+  $("disconnect").hidden = !settings;
+  if (!PET_INSTALLER_AVAILABLE) return;
   for (const [i, step] of [...$("updateSteps").children].entries()) {
     if (i === installStep) step.setAttribute("aria-current","step");
     else step.removeAttribute("aria-current");
   }
-  $("disconnect").disabled = busy;
-  $("disconnect").hidden = !settings;
   $("identify").disabled = !usbAvailable || !window.showSaveFilePicker || busy || !!updater || !$("v2").checked;
   $("v2").disabled = busy || !!updater;
   $("backup").disabled = busy || !updater || !!plan;
@@ -47,7 +48,7 @@ window.addEventListener("hashchange", () => {
   render();
 });
 for (const tab of tabs) tab.onclick = () => { view = tab.dataset.view; history.replaceState(null,"",view === "update" ? "#firmware" : "#"+view); render(); };
-$("v2").onchange = render;
+if (PET_INSTALLER_AVAILABLE) $("v2").onchange = render;
 async function action(status, fn) {
   if (busy) return;
   busy = true; render();
@@ -84,7 +85,6 @@ function showStatus(s) {
   $("wake-switch").closest("details").hidden = typeof s.wake_trained !== "boolean";
   $("wake-switch").disabled = !s.wake_trained;
   $("wake-switch").textContent = s.wake_enabled ? "Disable wake phrase" : "Enable saved phrase";
-  $("tailscale-note").textContent = s.tailscale_key_saved ? "Key saved on this pet." : "No key saved.";
   $("usbStatus").textContent = s.message || "Paired with the selected pet.";
   if (joinWatch && s.configure_generation > joinWatch.generation && !s.joining &&
       s.connected && s.settings_saved && s.ssid === joinWatch.ssid) {
@@ -126,8 +126,8 @@ async function closeSettings() {
   $("pair").value = "";
   $("wifiResult").hidden = true;
   $("networks").replaceChildren(new Option("Enter a network name",""));
-  for (const id of ["wifi","bridge-setup","unified-setup","tailscale-setup"]) $(id).reset();
-  for (const id of ["wake-feedback","bridge-notice","unified-notice","tailscale-notice","wifiResult","petVersion","petNetwork"]) $(id).textContent = "";
+  for (const id of ["wifi","bridge-setup"]) $(id).reset();
+  for (const id of ["wake-feedback","bridge-notice","wifiResult","petVersion","petNetwork"]) $(id).textContent = "";
   await old?.close();
 }
 $("connect").onclick = () => action("usbStatus", async () => {
@@ -159,7 +159,6 @@ $("pairForm").onsubmit = event => {
     form("wifi").ssid.value = s.saved_ssid || s.ssid || "";
     $("bridge-ip").value = s.bridge_ip || ""; $("bridge-fqdn").value = s.bridge_fqdn || "";
     $("bridge-port").value = s.bridge_port || 9443; $("bridge-enabled").checked = !!s.bridge_enabled;
-    $("unified-host").value = s.unified_host || ""; $("unified-port").value = s.unified_port || 8941;
     showStatus(s);
   });
 };
@@ -208,8 +207,6 @@ const saves = {
   bridge: () => [{action:"bridge_gateway", ip:$("bridge-ip").value, fqdn:$("bridge-fqdn").value,
     port:Number($("bridge-port").value), enabled:$("bridge-enabled").checked,
     token:$("bridge-token").value, clear_token:$("bridge-clear-token").checked}, "bridge_saved", "Gateway settings saved."],
-  unified: () => [{action:"unified_target", host:$("unified-host").value, port:Number($("unified-port").value)}, "unified_target_saved", "Unified peer saved."],
-  tailscale: () => [{action:"tailscale_key", tailscale_auth_key:$("tailscale-key").value}, "tailscale_key_saved", "Tailscale key settings confirmed."]
 };
 for (const [id, payload] of Object.entries(saves)) {
   $("save-"+id).disabled = false;
@@ -218,11 +215,10 @@ for (const [id, payload] of Object.entries(saves)) {
     const [body, flag, message] = payload();
     action(id+"-notice", async () => {
       const reply = await query("save", body);
-      if (reply[flag] !== true && !(id === "tailscale" && !body.tailscale_auth_key && reply[flag] === false))
+      if (reply[flag] !== true)
         throw new Error("The pet did not confirm this save. Check the settings before retrying.");
       for (const input of $(id+"-setup").querySelectorAll('input[type="password"]')) input.value="";
       if (id === "bridge") $("bridge-clear-token").checked = false;
-      if (id === "tailscale") $("tailscale-note").textContent = reply[flag] ? "Key saved on this pet." : "No key saved.";
       $(id+"-notice").textContent = message;
     });
   };
@@ -234,51 +230,54 @@ async function disconnectUpdater(reboot) {
   try { if (reboot) await restartPet(device.transport); }
   finally { await device.transport.disconnect(); }
 }
-$("identify").onclick = () => action("flashStatus", async () => {
-  installStep = 0;
-  const selected = await chooseDevice();
-  updater = await openUpdater(selected.port);
-  if (selected.identity && updater.mac.toLowerCase() !== selected.identity.mac) {
-    await disconnectUpdater(true);
-    throw Error("The loader belongs to a different pet. Choose the device again.");
-  }
-  installStep = 1;
-  $("flashStatus").textContent="Connected to ESP32-S3 " + updater.mac + ". Choose a new local file for the 16 MB backup.";
-});
-$("backup").onclick = () => action("flashStatus", async () => {
-  try {
-    const handle = await showSaveFilePicker({suggestedName:"pocket-pet-" + updater.mac.replaceAll(":","") + "-" + Date.now() + ".bin"});
-    $("flashStatus").textContent="Reading all 16 MiB and verifying the saved backup. Keep the USB cable connected.";
-    plan = await prepareUpdate(updater, handle, progress);
-  } catch (error) {
+if (PET_INSTALLER_AVAILABLE) {
+  $("identify").onclick = () => action("flashStatus", async () => {
     installStep = 0;
-    $("progress").hidden = true;
-    if (!updater) throw error;
-    try { await disconnectUpdater(true); }
-    catch { throw Error(error.message + " Boot could not be confirmed. Unplug and reconnect the pet to run its saved firmware."); }
-    throw Error(error.message + " The original firmware booted and reported its screen ready.");
-  }
-  if (plan.current) {
-    await disconnectUpdater(true);
-    installStep = -1;
-    $("flashStatus").textContent="Backup verified. The preview is already installed and the pet restarted.";
-  } else {
-    installStep = 2;
-    $("flashStatus").textContent="Backup verified. Installed " + plan.installed.version + ". Flash firmware is ready.";
-  }
-});
-$("flash").onclick = () => action("flashStatus", async () => {
-  $("flashStatus").textContent="Writing and verifying the application. Keep the cable connected.";
-  try { await writeUpdate(updater,plan,progress, () => { installStep = 3; render(); $("flashStatus").textContent = "Checking the installed firmware and the preserved settings."; }); }
-  catch (e) { if(plan)plan.used=true; throw new Error("Update not confirmed. Keep the backup. " + e.message); }
-  await disconnectUpdater(true); installStep = -1;
-  $("flashStatus").textContent="Application verified. Settings partitions matched the backup. The pet was restarted.";
-});
-$("restart").onclick = () => action("flashStatus", async () => {
-  installStep = 0;
-  const reboot = !plan?.used;
-  await disconnectUpdater(reboot); $("flashStatus").textContent=reboot ? "Restarted and disconnected." : "Disconnected. Keep your backup for recovery."; $("progress").hidden=true;
-});
+    const selected = await chooseDevice();
+    updater = await openUpdater(selected.port);
+    if (selected.identity && updater.mac.toLowerCase() !== selected.identity.mac) {
+      await disconnectUpdater(true);
+      throw Error("The loader belongs to a different pet. Choose the device again.");
+    }
+    installStep = 1;
+    $("flashStatus").textContent="Connected to ESP32-S3 " + updater.mac + ". Choose a new local file for the 16 MB backup.";
+  });
+  $("backup").onclick = () => action("flashStatus", async () => {
+    try {
+      const handle = await showSaveFilePicker({suggestedName:"pocket-pet-" + updater.mac.replaceAll(":","") + "-" + Date.now() + ".bin"});
+      $("flashStatus").textContent="Reading all 16 MiB and verifying the saved backup. Keep the USB cable connected.";
+      plan = await prepareUpdate(updater, handle, progress);
+    } catch (error) {
+      installStep = 0;
+      $("progress").hidden = true;
+      if (!updater) throw error;
+      try { await disconnectUpdater(true); }
+      catch { throw Error(error.message + " Boot could not be confirmed. Unplug and reconnect the pet to run its saved firmware."); }
+      throw Error(error.message + " The original firmware booted and reported its screen ready.");
+    }
+    if (plan.current) {
+      await disconnectUpdater(true);
+      installStep = -1;
+      $("flashStatus").textContent="Backup verified. The preview is already installed and the pet restarted.";
+    } else {
+      installStep = 2;
+      $("flashStatus").textContent="Backup verified. Installed " + plan.installed.version + ". Flash firmware is ready.";
+    }
+  });
+  $("flash").onclick = () => action("flashStatus", async () => {
+    $("flashStatus").textContent="Writing and verifying the application. Keep the cable connected.";
+    try { await writeUpdate(updater,plan,progress, () => { installStep = 3; render(); $("flashStatus").textContent = "Checking the installed firmware and the preserved settings."; }); }
+    catch (e) { if(plan)plan.used=true; throw new Error("Update not confirmed. Keep the backup. " + e.message); }
+    await disconnectUpdater(true); installStep = -1;
+    $("flashStatus").textContent="Application verified. Settings partitions matched the backup. The pet was restarted.";
+  });
+  $("restart").onclick = () => action("flashStatus", async () => {
+    installStep = 0;
+    const reboot = !plan?.used;
+    await disconnectUpdater(reboot); $("flashStatus").textContent=reboot ? "Restarted and disconnected." : "Disconnected. Keep your backup for recovery."; $("progress").hidden=true;
+  });
+}
+
 navigator.serial?.addEventListener("disconnect", async event => {
   if (settings && event.target === settings.port) { await closeSettings(); $("usbStatus").textContent="USB disconnected. Reconnect to check saved settings."; }
   if (updater && event.target === updater.transport.device) { plan=null; installStep=0; await disconnectUpdater(false).catch(()=>{}); $("flashStatus").textContent="USB disconnected. Reconnect and verify before continuing."; }
@@ -286,6 +285,6 @@ navigator.serial?.addEventListener("disconnect", async event => {
 });
 if (!usbAvailable) {
   $("usbStatus").textContent="This browser does not offer Web Serial. Use phone setup or desktop Chrome or Edge.";
-  $("flashStatus").textContent=$("usbStatus").textContent;
-} else if (!window.showSaveFilePicker) $("flashStatus").textContent="Choose desktop Chrome or Edge with local file saving enabled.";
+  if (PET_INSTALLER_AVAILABLE) $("flashStatus").textContent=$("usbStatus").textContent;
+} else if (PET_INSTALLER_AVAILABLE && !window.showSaveFilePicker) $("flashStatus").textContent="Choose desktop Chrome or Edge with local file saving enabled.";
 render();

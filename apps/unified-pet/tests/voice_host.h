@@ -116,7 +116,7 @@ static int esp_websocket_client_send_text(esp_websocket_client_handle_t,const ch
 static void esp_websocket_client_stop(esp_websocket_client_handle_t);
 static void esp_websocket_client_destroy(esp_websocket_client_handle_t);
 static void websocket_event(void *,esp_event_base_t,int32_t,void *);
-static bool tailnet_spike_audio_acquire(void);
-static void tailnet_spike_audio_release(void);
+static bool device_audio_acquire(void);
+static void device_audio_release(void);
 /* Real base64 except explicit encode fault; deterministic boundary scheduling. */
 static int host_encode(unsigned char *,size_t,size_t *,const unsigned char *,size_t);

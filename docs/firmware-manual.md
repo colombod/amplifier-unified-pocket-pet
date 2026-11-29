@@ -5,8 +5,7 @@
 Use this manual for the pet’s controls and the values requested by its setup screen. The phone illustrations show the 0.3.21 interface. For preview **0.3.24**, start with the [phone and USB setup guide](../web-setup/README.md), [open the installer](https://colombod.github.io/amplifier-unified-pocket-pet/#firmware), or learn how to [teach a wake phrase](wake-and-attention.md). The [setup and build guide](team-prototype.md#start-here) covers new boards and Linux gateway pairing.
 
 In the LAN preview, the pet talks to **one selected Unified chat**, one request
-at a time. The pet and its gateway must be on the same LAN. A phone connected
-to Tailscale does not give the pet away-from-home voice access.
+at a time. The Waveshare ESP32-S3 Touch AMOLED 1.8 V2 prototype supports LAN use only. Connect the pet and its Amplifier gateway to the same local network. Away-from-home functionality is unavailable.
 
 ## On the pet
 
@@ -99,27 +98,6 @@ The **Pet token** is sometimes called the device pairing token. It is not the
 `pet_bridge pair-start`, compares it in their signed-in Unified browser, and
 approves it there. The resulting Unified companion credential and the gateway’s
 OpenAI API key **stay on the host**. Neither goes in the phone’s Pet token field.
-
-### Optional Tailscale fields
-
-**Leave these fields alone for the LAN preview.** Saving an auth key or Unified
-target here does not enroll the pet, start a tunnel, or enable off-LAN voice.
-It is not needed for gateway-to-Unified traffic over the gateway host’s own
-Tailscale connection.
-
-- **Tailscale auth key · optional:** only for a separate, authorized device
-  connectivity test. An authorized tailnet admin goes to **[Keys](https://console.tailscale.com/admin/settings/keys)
-  → Generate auth key**. Prefer a short-lived one-off key for the intended
-  device, under your tailnet’s policy. Use the generated auth key, not a
-  Tailscale API access token, Pet token, or Unified pairing code. Enter it in
-  this masked field and tap **Save Tailscale key only**. A blank field keeps the
-  saved key; a saved badge does not identify the value or mean the pet joined
-  Tailscale. See [Tailscale’s auth key guide](https://tailscale.com/docs/features/access-control/auth-keys#generate-an-auth-key).
-- **Unified peer FQDN** and **HTTPS port:** separate fields for that same
-  historical test. Ask the operator for the Unified peer’s exact lowercase
-  full hostname and HTTPS port. A blank hostname disables the test target.
-  **Save Unified target only** only stores these values. Do not run the legacy
-  device-side tunnel in the LAN preview.
 
 ## If setup is interrupted
 

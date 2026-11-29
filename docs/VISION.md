@@ -19,11 +19,7 @@ run speaker/microphone tests, or power-cycle the device to make another call.
 A failure is explained honestly and recovery does not duplicate an uncertain
 request. Ending audio does not secretly cancel work already accepted by Unified.
 
-The device reaches the always-on Unified server through **Tailscale**, including
-from supported Wi-Fi away from the private home network. The same interaction
-works there; there is no separate LAN-only product and no requirement to expose
-Unified publicly. Portability includes usable setup, repeat use, reconnect and
-power behavior, not merely a successful tunnel probe.
+The Waveshare ESP32-S3 Touch AMOLED 1.8 V2 prototype supports LAN use only. Connect the pet and its Amplifier gateway to the same local network. Away-from-home functionality is unavailable.
 
 The documented Waveshare ESP32-S3-Touch-AMOLED-1.8 V2, its existing artwork,
 working audio/display, phone setup and saved connectivity are our starting
@@ -35,8 +31,7 @@ chat history store or orchestration system.
 We reach the destination through **small working increments**. First make the
 pet a clean, reusable voice connection to a real Unified conversation. Then let
 the user choose and switch work across workspaces, manage attention and start
-new work, and complete reliable away-from-home operation. Tailscale constraints
-shape the first increment; the one-conversation demonstration does not define
+new work on the local network. the one-conversation demonstration does not define
 the final architecture. Every increment extends the working experience instead
 of replacing it with another experiment.
 
@@ -53,5 +48,4 @@ the user for supervision. The owner can opt into a configurable local wake phras
 
 This follows the concise narrative-vision convention of
 [Microsoft Amplifier Converge](https://github.com/microsoft/amplifier-converge/blob/9c785283c6ef16782ad7847e3ef3ddc8ac7e6462/docs/writing-guide.md).
-The [original quotations](intent.md) remain preserved. This revision replaces the
-older draft's open transport choice: the user now explicitly requires Tailscale.
+The [original quotations](intent.md) remain preserved. The current hardware scope is LAN only.

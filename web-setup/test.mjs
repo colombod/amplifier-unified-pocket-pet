@@ -19,7 +19,7 @@ const server = createServer(async (req,res)=>{
 });
 await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
 let browser;
-try {
+async function testSetup() {
   browser=await chromium.launch({executablePath:process.env.CHROME_PATH||"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",headless:true});
   const page=await browser.newPage({viewport:{width:390,height:844}});
   const errors=[];page.on("pageerror",e=>errors.push(e.message));
@@ -47,8 +47,7 @@ try {
             body?.action==="wifi_select"?{joining:true}:body?.action==="wifi_forget"?{removed:true}:
             body?.action==="wake_phrase"?{wake_enabled:wake}:
             body?.action==="bridge_gateway"?{bridge_saved:true,bridge_token_saved:true}:
-            body?.action==="tailscale_key"?{tailscale_key_saved:true}:
-            body?.action==="unified_target"?{unified_target_saved:true}:{};
+            {};
           if(!window.dropReply)controller.enqueue(new TextEncoder().encode("\nPS1 "+m[1]+(ok?" OK "+JSON.stringify(msg):" ERR Pairing refused")+"\n"));
         }});
       },async close(){}};
@@ -60,6 +59,7 @@ try {
       removeEventListener(k,fn){listeners.get(k)?.delete(fn);}}});
   });
   await page.goto("http://127.0.0.1:"+server.address().port+"/");
+  assert.match(await page.locator(".lead").innerText(), /same local network.*no away-from-home/i);
   assert.equal(await page.locator("#phone").isVisible(),true);
   assert.match(await page.locator("#phone").innerText(),/QR code/);
   assert.equal(await page.locator("#phone a").getAttribute("href"),"http://192.168.4.1/");
@@ -97,20 +97,14 @@ try {
   assert.equal(await page.inputValue('[name=ssid]'),"Café");await page.click("#wifi button[type=submit], #wifi button:not([type])");
   await page.waitForFunction(()=>document.querySelector("#wifiResult").textContent.includes("Wi-Fi settings saved"));
   assert.equal(await page.evaluate(()=>framesReceived.filter(f=>f.body?.ssid && !f.body.action).length),1);
-  await page.getByText("Tailscale enrollment key",{exact:true}).click();
-  await page.fill("#tailscale-key","synthetic-key");await page.click("#save-tailscale");
-  await page.waitForFunction(()=>document.querySelector("#tailscale-key").value==="");
-  await page.click("#save-tailscale");
   await page.fill("#bridge-ip","192.168.1.20");await page.fill("#bridge-fqdn","gateway.example");
   await page.click("#save-bridge");await page.waitForFunction(()=>document.querySelector("#bridge-notice").textContent.includes("settings saved"));
   assert.equal(await page.evaluate(()=>framesReceived.find(f=>f.body?.action==="bridge_gateway").body.token),"");
-  await page.getByText("Unified peer",{exact:true}).click();
-  await page.fill("#unified-host","example.test");await page.click("#save-unified");
-  await page.waitForFunction(()=>document.querySelector("#unified-notice").textContent.includes("peer saved"));
-  await page.evaluate(()=>{window.dropReply=true;});await page.click("#save-unified");
-  await page.waitForFunction(()=>document.querySelector("#unified-notice").textContent.includes("before retrying"));
-  assert.equal(await page.evaluate(()=>framesReceived.filter(f=>f.body?.action==="unified_target").length),2);
+  await page.evaluate(()=>{window.dropReply=true;});await page.click("#save-bridge");
+  await page.waitForFunction(()=>document.querySelector("#bridge-notice").textContent.includes("before retrying"));
+  assert.equal(await page.evaluate(()=>framesReceived.filter(f=>f.body?.action==="bridge_gateway").length),2);
   assert(await page.evaluate(()=>framesReceived.filter(f=>f.code==="BEEF").every(f=>f.op==="identify")));
+  assert.equal(await page.locator("#tailscale-setup, #unified-setup").count(),0);
   await page.click("#disconnect");assert.equal(await page.inputValue("#pair"),"");
   await page.evaluate(()=>{window.legacy=true;window.dropReply=false;});
   await page.click("#connect");await page.click("#browsePorts");
@@ -127,7 +121,16 @@ try {
   assert.equal(await page.locator("#saved-connect").isVisible(),false);
   assert.equal(await page.locator("#saved-networks option").count(),1);
   await page.click("#disconnect");
-  await page.getByRole("button",{name:"Firmware",exact:true}).click();assert.equal(await page.isDisabled("#flash"),true);
+  await page.getByRole("button",{name:"Firmware",exact:true}).click();
+  if (process.argv.includes("--settings-only")) {
+    assert.match(await page.locator("#update").innerText(), /awaiting a backed-up test/);
+    assert.equal(await page.locator("#identify, #backup, #flash").count(), 0);
+    await assert.rejects(readFile("dist/firmware.bin"), {code:"ENOENT"});
+    assert.deepEqual(errors, []);
+    console.log("PASS public LAN-only notice, phone instructions, USB configuration and withheld firmware.");
+    return;
+  }
+  assert.equal(await page.isDisabled("#flash"),true);
   // The simulated flash contains only public release bytes, a public partition table, and generated canaries.
   const original=await readFile(process.env.PET_PRIOR_APP);
   const table=await readFile(process.env.PET_PARTITION_TABLE||"../apps/unified-pet/build/partition_table/partition-table.bin");
@@ -218,4 +221,5 @@ try {
   });
   assert.deepEqual(result,[true,true,true,true,true,true,16777216,"0.3.21-amplifier",true]);assert.equal(writes,1);assert.equal(corrupt,false);
   assert.deepEqual(errors,[]);console.log("PASS phone QR instructions, named selection between two pets, legacy cable match, USB pairing, Wi-Fi scan/save confirmation, independent credentials, lost acknowledgement and verified app-only update with synthetic flash.");
-} finally {await browser?.close();server.close();}
+}
+try { await testSetup(); } finally {await browser?.close();server.close();}

@@ -17,8 +17,6 @@ static int key_index(const char *key) {
  for(int i=0;i<KEY_COUNT;i++)if(!strcmp(key,keys[i]))return i;
  assert(!"unexpected string storage key");return -1;
 }
-static unsigned char target_bytes[80];
-static size_t target_length;
 static unsigned char profile_bytes[512];
 static size_t profile_length;
 static uint8_t own_volume=255;
@@ -71,17 +69,13 @@ esp_err_t nvs_get_blob(nvs_handle_t h,const char *k,void *out,size_t *n) {
   if(out&&*n<bridge_length)return ESP_ERR_NVS_INVALID_LENGTH;
   if(out)memcpy(out,bridge_bytes,bridge_length);*n=bridge_length;return ESP_OK;
  }
- assert(!strcmp(k,"unified_target"));if(fail_read&&h==3)return ESP_FAIL;
- if(h==3&&!target_length)return ESP_ERR_NVS_NOT_FOUND;
- if(h!=3)return ESP_ERR_NVS_NOT_FOUND;
- if(*n<target_length)return ESP_ERR_NVS_INVALID_LENGTH;
- memcpy(out,target_bytes,target_length);*n=target_length;return ESP_OK;
+ assert(!"unexpected blob key");return ESP_FAIL;
 }
 esp_err_t nvs_set_blob(nvs_handle_t h,const char *k,const void *v,size_t n) {
  if(!strcmp(k,"wifi_profiles")){
   assert(h==3 && n<=sizeof(profile_bytes));memcpy(profile_bytes,v,n);profile_length=n;own_writes++;return ESP_OK;
  }
- assert(!strcmp(k,"unified_target"));assert(h==3);assert(n<=sizeof(target_bytes));memcpy(target_bytes,v,n);target_length=n;own_writes++;return ESP_OK;
+ assert(!"unexpected blob key");return ESP_FAIL;
 }
 esp_err_t nvs_get_u8(nvs_handle_t h,const char *k,uint8_t *v) {
  assert(!strcmp(k,"volume"));assert(h==2||h==3);if(fail_read&&h==3)return ESP_FAIL;
@@ -111,7 +105,7 @@ int main(void) {
  assert(legacy_writes==0); /* Original production legacy write-open must fail RED. */
 }
 #else
-#include "setup_storage.h"
+#include "pet_store.h"
 #include "network.h"
 static pet_store_t storage;
 #include "wifi_profiles.h"
@@ -124,18 +118,14 @@ static void on_wifi_connect(void){
   cfg.enabled=false;memcpy(bridge_bytes,&cfg,sizeof(cfg));bridge_token_present=false;
  }
 }
-static esp_err_t save(pet_store_t *s,const char *body,bool *saved) {
- cJSON *j=setup_parse_json(body,strlen(body));assert(j);
- esp_err_t e=pet_store_tailscale_save(s,j,saved);cJSON_Delete(j);return e;
-}
 int main(void) {
  /* Real network boot: distinct legacy keys recognized, without copying any. */
  network_init();
- assert(credentials_present&&state.key_saved&&state.tailscale_key_saved);
+ assert(credentials_present&&state.key_saved);
  assert(!state.setup&&!strcmp(state.ap_password,legacy_values[SETUP_PASS]));
  assert(own_writes==0&&legacy_writes==0);
  for(int i=0;i<KEY_COUNT;i++)assert(!own_present[i]);
- assert(legacy_reads[SSID]&&legacy_reads[API_KEY]&&legacy_reads[TS_KEY]&&legacy_reads[SETUP_PASS]);
+ assert(legacy_reads[SSID]&&legacy_reads[API_KEY]&&!legacy_reads[TS_KEY]&&legacy_reads[SETUP_PASS]);
  command_t blank={.kind=1,.ssid="SYNTHETIC-NEW-SSID",.password="SYNTHETIC-NEW-WIFI"};
  strcpy(state.ssid,"SYNTHETIC-OLD-SSID");
  assert(join_network(&blank,true)); /* Actual production join/save body. */
@@ -191,30 +181,13 @@ int main(void) {
  storage=s;
  size_t n=sizeof(value);
  assert(network_copy_api_key(value,sizeof(value))==ESP_OK&&!strcmp(value,"SYNTHETIC-API"));
- assert(network_copy_tailscale_auth_key(value,sizeof(value))==ESP_OK&&!strcmp(value,"SYNTHETIC-TAIL"));
  assert(pet_store_get_str(&s,"api_key",value,&n)==ESP_OK&&!strcmp(value,"SYNTHETIC-API"));
- bool saved=false;assert(save(&s,"{}",&saved)==ESP_OK&&saved&&own_writes==before);
- assert(save(&s,"{\"tailscale_auth_key\":\"\"}",&saved)==ESP_OK&&saved&&own_writes==before);
- assert(save(&s,"{\"tailscale_auth_key\":\"SYNTHETIC-OWN\"}",&saved)==ESP_OK&&saved);
- n=sizeof(value);assert(pet_store_get_str(&s,"ts_auth_key",value,&n)==ESP_OK&&!strcmp(value,"SYNTHETIC-OWN"));
- fail_commit=1;
- assert(save(&s,"{\"tailscale_auth_key\":\"SYNTHETIC-FAIL\"}",&saved)!=ESP_OK);
- assert(!strcmp(own_value[TS_KEY],"SYNTHETIC-OWN"));
- own_present[TS_KEY]=false;fail_commit=1;
- assert(save(&s,"{\"tailscale_auth_key\":\"SYNTHETIC-FAIL\"}",&saved)!=ESP_OK&&!own_present[TS_KEY]);
  fail_read=1;n=sizeof(value);
  assert(pet_store_get_str(&s,"api_key",value,&n)==ESP_FAIL);
  memset(value,'x',sizeof(value));
  assert(network_copy_api_key(value,sizeof(value))==ESP_FAIL&&value[0]==0);
  memset(value,'x',sizeof(value));
- assert(network_copy_tailscale_auth_key(value,sizeof(value))==ESP_FAIL&&value[0]==0);
- assert(save(&s,"{}",&saved)==ESP_FAIL);
  fail_read=0;
- setup_unified_target_t target;
- assert(network_copy_unified_target(&target)==ESP_ERR_NVS_NOT_FOUND);
- setup_unified_target_t invalid={.version=9};
- memcpy(target_bytes,&invalid,sizeof(invalid));target_length=sizeof(invalid);
- assert(pet_store_unified_copy(&s,&target)==ESP_ERR_INVALID_STATE);
  uint8_t volume;assert(pet_store_get_volume(&a,&volume)==ESP_OK&&volume==42);
  own_volume=101;assert(pet_store_get_volume(&a,&volume)==ESP_ERR_INVALID_STATE);
  own_volume=17;assert(pet_store_get_volume(&a,&volume)==ESP_OK&&volume==17);
@@ -254,9 +227,7 @@ int main(void) {
  assert(network_select_wifi("unknown")==ESP_ERR_NVS_NOT_FOUND);
  queue_full=true;
  assert(network_select_wifi(names.names[1])==ESP_ERR_TIMEOUT && !state.joining);
- queue_full=false;state.setup_paused=true;
- assert(network_select_wifi(names.names[1])==ESP_ERR_INVALID_STATE && !state.joining);
- state.setup_paused=false;
+ queue_full=false;
  assert(network_select_wifi(names.names[1])==ESP_OK && state.joining);
  assert(!queued.password[0] && queued.kind==SELECT_SAVED_WIFI);
  assert(queue_join(&blank)==ESP_ERR_INVALID_STATE); /* competing USB save */

@@ -2,28 +2,28 @@
 
 **Unofficial experiment for Amplifier Unified.** Pocket Pet is independently maintained. Amplifier Unified does not provide official support for this device.
 
+**LAN only on the Waveshare V2.** The pet and its Amplifier gateway must be on the same local network. This prototype has no away-from-home access, including over a phone hotspot.
+
 **A pocket-sized voice companion for the work you already do in Amplifier Unified.** Tap the mic, ask your Unified chat a question, and hear the answer from the pet without opening your laptop.
 
 <img src="assets/amplifier-assistant-preview.png" width="192" height="208" alt="Amplifier Assistant, the blue hovering mascot, from an exported RGB565 frame" />
 
-[**Open Pocket Pet setup**](https://colombod.github.io/amplifier-unified-pocket-pet/) · [**Install preview 0.3.24**](https://colombod.github.io/amplifier-unified-pocket-pet/#firmware) · [GitHub release](https://github.com/colombod/amplifier-unified-pocket-pet/releases/tag/v0.3.24-setup-preview)
+[**Open Pocket Pet setup**](https://colombod.github.io/amplifier-unified-pocket-pet/) · [**Firmware status**](https://colombod.github.io/amplifier-unified-pocket-pet/#firmware) · [GitHub release](https://github.com/colombod/amplifier-unified-pocket-pet/releases)
 
 ## Try it on your pet
 
 | What you want to do | Where to start |
 | --- | --- |
-| Update a configured Waveshare AMOLED 1.8 V2 | Open **Firmware** in desktop Chrome or Edge. Identify your pet, save its full backup, then choose **Flash firmware**. [Installer](https://colombod.github.io/amplifier-unified-pocket-pet/#firmware) |
+| Update a configured Waveshare AMOLED 1.8 V2 | The 0.3.25 LAN build is awaiting a backed-up physical test. Phone and USB configuration are available now. [Firmware status](https://colombod.github.io/amplifier-unified-pocket-pet/#firmware) |
 | Change Wi-Fi, a gateway token or wake settings from a laptop | Open **Settings → Phone setup** on the pet, then **Find a pet** in the web app. [USB settings](https://colombod.github.io/amplifier-unified-pocket-pet/#usb) |
 | Configure from a phone | Scan the Wi-Fi QR code on the pet, join its setup network and open **192.168.4.1**. [Phone instructions](https://colombod.github.io/amplifier-unified-pocket-pet/) |
 | Set up a factory board or a new gateway | Follow the [first-install and gateway guide](docs/team-prototype.md#start-here). |
 
-The browser updater accepts recognized 0.3.21, 0.3.22 and 0.3.23 images on a provisioned V2. The live Pages installer was verified in desktop Edge on a physical V2 pet upgrading from 0.3.21 to 0.3.24, including a full 16 MiB backup, application readback, touchscreen navigation, Wi-Fi reconnection and saved settings. [Step-by-step guide](web-setup/README.md)
+The browser updater accepts recognized 0.3.21 through 0.3.24 images on a provisioned V2. The live Pages installer was verified in desktop Edge on a physical V2 pet upgrading from 0.3.21 to 0.3.24, including a full 16 MiB backup, application readback, touchscreen navigation, Wi-Fi reconnection and saved settings. [Step-by-step guide](web-setup/README.md)
 
-### Switch between home Wi-Fi and a hotspot
+### Manage saved Wi-Fi networks
 
-In the development firmware, open **Settings → Saved Wi-Fi** and tap the network name. If the phone setup QR code is already on screen, tap **Back / Done** to reach the gear. The released 0.3.24 firmware has the single-network setup.
-
-To add your hotspot the first time, enable it on the phone and use **USB settings** in Edge on your laptop to enter its network name and password. The phone can keep providing the hotspot throughout setup. Once the pet connects, both the hotspot and the old home network appear in **Saved Wi-Fi**. The pet remembers up to four networks. Adding a fifth replaces the least recently used one.
+In the development firmware, use **Settings → Saved Wi-Fi** to switch networks. The pet remembers up to four. Choose a network that reaches your gateway locally to use voice and receive replies.
 
 Phone and USB setup also show **Saved Wi-Fi**. Choose an entry to reconnect or remove it from the list. The first entry is the boot preference. Removing the current network keeps the radio connected until the link drops.
 
@@ -47,7 +47,7 @@ Teach the pet a phrase three times in **Settings → Wake phrase**. With the mat
 
 | Step | What to do |
 | --- | --- |
-| **1. Get the release** | Use the [0.3.24 preview](https://github.com/colombod/amplifier-unified-pocket-pet/releases/tag/v0.3.24-setup-preview) for the matching gateway source and browser installer. |
+| **1. Get the release** | Use the [0.3.24 preview](https://github.com/colombod/amplifier-unified-pocket-pet/releases) for the matching gateway source and browser installer. |
 | **2. Deploy the gateway** | [Set up the Linux service](bridge/deploy/README.md), [pair it with stock Unified](docs/team-prototype.md#2-prepare-unified-and-the-gateway), and select a chat. Verify the [TLS LAN listener](bridge/deploy/README.md#check-the-current-start) before making a paid call. |
 | **3. Install the firmware** | Use the [browser installer](https://colombod.github.io/amplifier-unified-pocket-pet/#firmware) on a recognized, configured pet. For a factory board use the [first-install instructions](docs/team-prototype.md#first-install-on-a-new-board). |
 | **4. Configure the pet** | Open **Settings → Phone setup** and use the QR code or the [USB settings page](https://colombod.github.io/amplifier-unified-pocket-pet/#usb). The [firmware manual](docs/firmware-manual.md) explains the gateway fields. |
@@ -61,7 +61,7 @@ Real spoken replies have been verified on the maintainer’s provisioned board. 
 
 | Guide | Start here for |
 | --- | --- |
-| [Vision](docs/VISION.md) | The experience Pocket Pet is meant to deliver beyond the LAN preview |
+| [Vision](docs/VISION.md) | The experience planned for the LAN prototype |
 | [Architecture](docs/ARCHITECTURE.md) | The device, gateway, and Unified boundaries; hardware and build references; where to change and test each part |
 | [Delivery contract](docs/CONTRACT.md) | Product promises, their limits, and how to verify them |
 | [Firmware user manual](docs/firmware-manual.md) | The pet's controls, phone setup screens, gateway values and tokens, and troubleshooting |

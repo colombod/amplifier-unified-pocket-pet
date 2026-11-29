@@ -38,7 +38,6 @@ exit reasons are in [references/report-format.md](references/report-format.md).
 
 ## Check the private gateway with the microphone off
 
-On builds with the gateway probe, read the associated SSID and wake-listening state from paired USB setup or the running device. Send a newline-terminated `tailnet gateway` and poll `tailnet status` until terminal. This probe uses the saved gateway host and port, reuses the device identity and issues an unauthenticated GET to `/v1/pet/live`. An HTTP 401 after verified TLS is the expected reachability result. Check `cleaned_up`, `active`, and `restart_required` before any further operation. Keep credentials and raw serial output out of receipts. When preflight stops on memory, record its post-pause RAM sample and the configured thresholds before changing the firmware. A probe covers connectivity only. The normal voice commands, delivery of an accepted turn and physical audio each need their own evidence.
 
 ## Method
 

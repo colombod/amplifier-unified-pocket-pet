@@ -1,7 +1,7 @@
 #include "wake_listener.h"
 #include "wake_phrase.h"
 #include "audio_test.h"
-#include "tailnet_spike.h"
+#include "device_activity.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
@@ -46,7 +46,7 @@ static void worker(void *unused){
         if(job)atomic_store(&owns_codec,true);
         UNLOCK();
         if(!job)continue;
-        if(!tailnet_spike_audio_acquire()){
+        if(!device_audio_acquire()){
             atomic_store(&owns_codec,false);fail(gen,"Audio busy. Try again.");continue;
         }
         audio_session_t *audio=NULL;
@@ -72,7 +72,7 @@ static void worker(void *unused){
             if(count==WAKE_EXAMPLES){completed=true;break;}
             if(consistent)deadline=esp_timer_get_time()+15000000;
         }
-        audio_wake_close(audio);tailnet_spike_audio_release();
+        audio_wake_close(audio);device_audio_release();
         LOCK();
         atomic_store(&owns_codec,false);
         if(generation==gen){
