@@ -10,6 +10,7 @@
 <small>Keep this page open while connecting. If your phone says this setup network has no internet, choose to stay connected. If it closes during connection, rejoin the Amplifier Assistant network and open <b>http://192.168.4.1</b>.</small>
 <details id="saved-panel" open hidden><summary>Saved Wi-Fi</summary>
 <label for="saved-networks">Networks on this pet</label><select id="saved-networks"></select>
+<small id="saved-limit" hidden>This firmware reports only its preferred network over setup.</small>
 <button type="button" id="saved-connect">Connect to saved network</button>
 <button type="button" id="saved-remove" class="secondary">Remove from list</button>
 <p role="status" id="saved-note"></p></details>
@@ -61,9 +62,13 @@ function savedWifiManager(get, perform) {
   for(const id of ['saved-connect','saved-remove'])get(id).disabled=working||joining||!list.value;
  }
  function render(status) {
-  const names=status.saved_networks;
-  get('saved-panel').hidden=!Array.isArray(names);
-  if(!Array.isArray(names))return;
+  const manageable=Array.isArray(status.saved_networks);
+  const names=manageable?status.saved_networks:(status.saved_ssid?[status.saved_ssid]:[]);
+  get('saved-panel').hidden=!manageable&&!names.length;
+  get('saved-limit').hidden=manageable;
+  for(const id of ['saved-connect','saved-remove'])get(id).hidden=!manageable;
+  list.disabled=!manageable;
+  if(!manageable&&!names.length)return;
   joining=!!status.joining;
   const current=status.connected?status.ssid:'';
   const signature=JSON.stringify([names,current]);
