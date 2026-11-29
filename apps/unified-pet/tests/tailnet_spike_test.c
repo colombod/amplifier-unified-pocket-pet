@@ -53,7 +53,7 @@ static void spike_log(const char *tag,const char *format,...) {
     assert(n>0&&(size_t)n<sizeof(text));
     if(strncmp(text,"validated_target ",17)==0) {
         target_logs++;
-        assert(!strcmp(text,"validated_target host=node.example port=8941"));
+        assert(!strcmp(text,gateway_fixture?"validated_target host=gateway.example port=9443":"validated_target host=node.example port=8941"));
         assert(target_calls==1&&!pause_calls&&!init_calls&&target_logs==1);
     }
     if(strncmp(text,"peer_diag ",10)==0) {

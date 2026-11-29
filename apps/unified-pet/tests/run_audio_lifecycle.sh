@@ -68,7 +68,7 @@ for module, names in [
         globals_ += ["static TaskHandle_t worker_task;\n", "static bool worker_finished;\n"]
     (out / f"{module}-lifecycle.inc").write_text("".join(globals_) + bodies, encoding="utf-8")
 _, admission = extract(Path("main/tailnet_spike.c"),
-                       ["tailnet_spike_audio_acquire", "tailnet_spike_audio_release", "tailnet_spike_start"])
+                       ["tailnet_spike_audio_acquire", "tailnet_spike_audio_release", "start_probe", "tailnet_spike_start"])
 (out / "audio-admission.inc").write_text(admission, encoding="utf-8")
 PY
 cc -Wall -Wextra -Werror -g -pthread -fsanitize=address,undefined -fno-omit-frame-pointer \
