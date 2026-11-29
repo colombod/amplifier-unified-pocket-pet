@@ -1,4 +1,4 @@
-# Set up your Pocket Pet · LAN preview 0.3.25
+# Set up your Pocket Pet
 
 **Unofficial experiment for Amplifier Unified.** Pocket Pet is independently maintained. Amplifier Unified does not provide official support for this device.
 
@@ -12,16 +12,16 @@ Use a Waveshare ESP32-S3-Touch-AMOLED-1.8 **V2**, a USB data cable, and desktop 
 | --- | --- |
 | 0.3.21 Amplifier | Use **Phone setup**. This version predates USB settings. |
 | 0.3.22 setup preview or the pinned 0.3.23 wake preview | Choose **USB settings**. Enter the Wi-Fi network name manually on firmware that lacks scanning. |
-| 0.3.24 setup preview or 0.3.25 LAN preview | Choose **USB settings** or scan the QR code on the pet. |
+| 0.3.24 setup preview | Choose **USB settings** or scan the QR code on the pet. |
 
-**Public availability.** GitHub Pages serves phone instructions and USB settings. The 0.3.25 firmware is held for a backed-up test on a physical V2.
+**Public availability.** GitHub Pages serves phone instructions and USB settings. The published installer is in the [0.3.24 release](https://github.com/colombod/amplifier-unified-pocket-pet/releases/tag/v0.3.24-setup-preview).
 
 ## Test the installer on a configured pet
 
 1. **Identify the board.** Finish any voice session, close other serial tools, and open the installer. Confirm the V2 model and choose **Connect for update**. This restarts the selected pet. For older firmware, follow the unplug/reconnect prompts, leaving other boards connected.
 2. **Save the backup.** Choose **Save full backup** and create a new private file. Keep the cable connected while the browser reads all 16 MiB, checks each 64 KiB against the chip, then reopens the saved file and checks its SHA-256. The backup includes credentials.
 3. **Install.** Once the installer confirms the backup and shows the installed version, choose **Flash firmware**. It writes the application, reads it back and checks the flash outside the update area.
-4. **Check the restart.** Wait for the verified restart message. On the pet, open **Settings → Phone setup** and check for **0.3.25-lan-preview**. Keep the backup.
+4. **Check the restart.** Wait for the verified restart message. On the pet, open **Settings → Phone setup** and check for **0.3.24-setup-preview**. Keep the backup.
 
 ![Browser installer showing the V2 board selection and separate backup and flash actions](installer-preview.png)
 
@@ -56,4 +56,4 @@ Run `npm ci` here. Use `npm run build -- --settings-only` to reproduce the publi
 
 For `npm test`, set `PET_PRIOR_APP` to the public 0.3.21 release's unified_pet.bin and `PET_PARTITION_TABLE` to the supported build's partition-table.bin. Set `CHROME_PATH` when Chrome is outside the default macOS location. The tests use fake Web Serial and synthetic flash populated with public firmware bytes. They do not request a real port. The production firmware admission test is included in the app native suite. Run `npm test -- --settings-only` against the public build to exercise pairing and settings and verify that it contains no firmware image or flash controls.
 
-The 0.3.25 LAN candidate recognizes the pinned 0.3.21 through 0.3.24 images. The deployed site and release archive have their own version pins. See [wake and attention](../docs/wake-and-attention.md) for the paired gateway requirement, configuration and outstanding physical checks.
+See [wake and attention](../docs/wake-and-attention.md) for the paired gateway requirement, configuration and outstanding physical checks.

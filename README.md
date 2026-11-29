@@ -14,7 +14,7 @@
 
 | What you want to do | Where to start |
 | --- | --- |
-| Update a configured Waveshare AMOLED 1.8 V2 | The 0.3.25 LAN build is awaiting a backed-up physical test. Phone and USB configuration are available now. [Firmware status](https://colombod.github.io/amplifier-unified-pocket-pet/#firmware) |
+| Update a configured Waveshare AMOLED 1.8 V2 | The published firmware is 0.3.24. Use Pages for phone or USB setup. [Firmware status](https://colombod.github.io/amplifier-unified-pocket-pet/#firmware) |
 | Change Wi-Fi, a gateway token or wake settings from a laptop | Open **Settings → Phone setup** on the pet, then **Find a pet** in the web app. [USB settings](https://colombod.github.io/amplifier-unified-pocket-pet/#usb) |
 | Configure from a phone | Scan the Wi-Fi QR code on the pet, join its setup network and open **192.168.4.1**. [Phone instructions](https://colombod.github.io/amplifier-unified-pocket-pet/) |
 | Set up a factory board or a new gateway | Follow the [first-install and gateway guide](docs/team-prototype.md#start-here). |
