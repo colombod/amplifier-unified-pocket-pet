@@ -174,13 +174,13 @@ class PetUI(unittest.TestCase):
         network = (APP / "main/network.c").read_text(encoding="utf-8")
         # One writer of the name: the station's own access-point record.
         self.assertEqual(network.count("wifi_name_update(state.ssid,"), 1)
-        self.assertNotRegex(network, r"state\.ssid,\s*cmd->ssid")
+        self.assertNotRegex(network, r"(?:strcpy|strncpy|strlcpy|memcpy|memmove)\(\s*state\.ssid,\s*cmd->ssid")
         self.assertNotRegex(network, r"strlcpy\(state\.ssid")
         # Joining wipes it before anything else; losing the link reaches the
         # refresh with connected already false.
         join = network.split("static bool join_network(", 1)[1].split("\n}\n", 1)[0]
         self.assertIn("state.connected=false; memset(state.ssid,0,sizeof(state.ssid));", join)
-        self.assertNotIn("ssid", join.split("ESP_ERROR_CHECK(esp_wifi_set_config", 1)[1].split("nvs_set_str", 1)[0])
+        self.assertNotIn("state.ssid", join.split("ESP_ERROR_CHECK(esp_wifi_set_config", 1)[1])
         worker = network.split("static void worker(", 1)[1]
         self.assertEqual(worker.count("refresh_station(s.connected);"), 1)
         self.assertLess(worker.index("s.connected=false;message("), worker.index("refresh_station(s.connected);"))

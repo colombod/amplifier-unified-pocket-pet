@@ -6,13 +6,19 @@
 #include "cJSON.h"
 #include "setup_unified.h"
 #include "setup_bridge.h"
+typedef enum { WIFI_SWITCH_IDLE, WIFI_SWITCH_UNAVAILABLE, WIFI_SWITCH_UNSAVED, WIFI_SWITCH_READ_FAILED } network_switch_result_t;
 typedef struct {
+    network_switch_result_t switch_result;
     bool setup, connected, joining, key_saved, settings_saved, tailscale_key_saved, setup_paused;
     bool bridge_enabled, bridge_token_saved, bridge_valid;
     unsigned configure_generation;
     int rssi;
     char ap_ssid[32], ap_password[17], message[96], ssid[33];
 } network_status_t;
+#define NETWORK_WIFI_LIMIT 4
+typedef struct {unsigned count;char names[NETWORK_WIFI_LIMIT][33];} network_wifi_list_t;
+void network_wifi_list(network_wifi_list_t *out);
+esp_err_t network_select_wifi(const char *ssid);
 void network_init(void);
 void network_open_setup(void);
 void network_snapshot(network_status_t *out);
