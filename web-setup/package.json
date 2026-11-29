@@ -1,0 +1,17 @@
+{
+  "dependencies": {
+    "@noble/hashes": "1.8.0",
+    "esbuild": "0.28.2",
+    "esptool-js": "https://codeload.github.com/espressif/esptool-js/tar.gz/a07ee045faff038e485492b8ee6d426eae38fcae"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.1"
+  },
+  "name": "pocket-pet-setup",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test.mjs"
+  }
+}

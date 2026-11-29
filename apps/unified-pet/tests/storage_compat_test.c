@@ -83,6 +83,19 @@ esp_err_t nvs_set_u8(nvs_handle_t h,const char *k,uint8_t v) {
 }
 #ifdef BASELINE_OPEN
 int main(void) {
+ {
+  pet_store_t fixture={.own=3,.legacy=1,.legacy_ready=true};
+  char retained[64]={0};
+  assert(pet_store_keep_wifi_password(&fixture,"Other",retained,sizeof(retained))==ESP_OK && !retained[0]);
+  assert(pet_store_keep_wifi_password(&fixture,legacy_values[SSID],retained,sizeof(retained))==ESP_OK && !strcmp(retained,legacy_values[PASSWORD]));
+  own_present[SSID]=true;strcpy(own_value[SSID],"Current");retained[0]=0;
+  assert(pet_store_keep_wifi_password(&fixture,"Current",retained,sizeof(retained))==ESP_ERR_NVS_NOT_FOUND && !retained[0]);
+  own_present[PASSWORD]=true;strcpy(own_value[PASSWORD],"local-only");
+  assert(pet_store_keep_wifi_password(&fixture,"Current",retained,sizeof(retained))==ESP_OK && !strcmp(retained,"local-only"));
+  own_present[SSID]=own_present[PASSWORD]=false;
+  memset(legacy_reads,0,sizeof(legacy_reads));
+ }
+
  nvs_handle_t storage;
 #include "storage-open.inc"
  assert(legacy_writes==0); /* Original production legacy write-open must fail RED. */

@@ -38,6 +38,7 @@ import dataclasses
 import errno
 import hashlib
 import hmac
+import json
 import os
 import re
 import signal
@@ -73,6 +74,7 @@ from .gateway_core import (
     UnifiedOps,
 )
 from .gateway_events import EventLog, EventLogError
+from . import attention
 from .journal import BINDING_NAME, Journal, JournalError
 
 T = TypeVar("T")
@@ -418,12 +420,13 @@ def _peer_ip(request: web.BaseRequest) -> str | None:
 
 
 def check_handshake(
-    request: web.BaseRequest, cfg: gs.GatewayConfig, registry: AuthRegistry
+    request: web.BaseRequest, cfg: gs.GatewayConfig, registry: AuthRegistry, *,
+    route: str = gs.ROUTE, method: str = "GET"
 ) -> Rejection | None:
     """The ordered device handshake guard (module docstring).  ``None`` means authenticated."""
-    if request.method != "GET":
+    if request.method != method:
         return Rejection(405, "method_not_allowed")
-    if request.raw_path != gs.ROUTE:
+    if request.raw_path != route:
         return Rejection(404, "not_found")
     headers = request.headers
     expected_host = cfg.host_header
@@ -1069,6 +1072,7 @@ class _Gateway:
         self._ws_factory = ws_factory or _new_ws
         self._device_factory = device_factory or AiohttpDeviceLink
         self._session_factory = session_factory
+        self._reading_attention = False
         self._busy = False
         self._closing = False
         self._active: Any = None
@@ -1183,8 +1187,47 @@ class _Gateway:
         )
         return session
 
+    async def _attention(self, request: web.BaseRequest) -> web.StreamResponse:
+        method = "POST" if request.method == "POST" else "GET"
+        denied = check_handshake(request, self._cfg, self._registry, route=attention.ROUTE, method=method)
+        if denied:
+            return await self._reject(denied)
+        receipts = request.headers.getall("X-Pocket-Dismiss", [])
+        if (request.content_length not in (None, 0) or "Transfer-Encoding" in request.headers or (method == "GET" and receipts) or
+                (method == "POST" and (len(receipts) != 1 or not re.fullmatch("[0-9a-f]{64}", receipts[0])))):
+            return await self._reject(Rejection(400, "bad_request"))
+        if self._closing or self._busy or self._reading_attention:
+            return await self._reject(Rejection(409, "busy"))
+        self._reading_attention = True
+        try:
+            msg, observation = await self._runner.run("attention", lambda: self._ops.prepare_attention(
+                self._cfg.state_root, receipts[0] if receipts else None), retain=False)
+            if observation is not None:
+                binding, candidates, observe = observation
+                reader = CoreRunner(capacity=1, retain=1)
+                reader.start()
+                try:
+                    window = await reader.run("attention", observe, retain=False)
+                finally:
+                    await _settle_owned(reader.aclose())
+                if self._closing or self._busy:
+                    return await self._reject(Rejection(409, "busy"))
+                msg = await self._runner.run("attention", lambda: self._ops.complete_attention(
+                    self._cfg.state_root, binding, candidates, window), retain=False)
+            response = web.json_response({"session": self._cfg.session_label, "message": msg},
+                                         headers={"Cache-Control":"no-store"},
+                                         dumps=lambda obj: json.dumps(obj, ensure_ascii=False))
+            response.force_close()
+            return response
+        except Exception:
+            return await self._reject(Rejection(503, "core_binding_required"))
+        finally:
+            self._reading_attention = False
+
     async def handle(self, request: web.BaseRequest) -> web.StreamResponse:
         """One device request: guard, upgrade, take the slot, own the session's custody."""
+        if request.raw_path == attention.ROUTE:
+            return await self._attention(request)
         ws: Any = None
         session: Any = None
         try:

@@ -32,6 +32,12 @@ Phone ── local setup page ──► Pocket Pet (ESP32-S3)
    While one reply is pending, the released gateway does not queue follow-ups.
    Turning the mic off closes the voice session, not work already accepted by Unified.
 
+In the wake preview, the pet can also open that voice connection after matching
+a locally taught phrase. When media closes, a separate authenticated HTTPS poll
+can retrieve a completed reply or a gateway-published question for the bound
+chat. Reading or dismissing the text leaves voice closed.
+[Wake phrase and gateway messages](wake-and-attention.md)
+
 | Boundary | Owns | Where to make changes |
 | --- | --- | --- |
 | Pet | Touch and animation, mic/speaker, setup, saved device settings, and the gateway connection | [`apps/unified-pet`](../apps/unified-pet/), especially [`main.c`](../apps/unified-pet/main/main.c), [`setup.html`](../apps/unified-pet/main/setup.html), and [`bridge_voice.c`](../apps/unified-pet/main/bridge_voice.c) |

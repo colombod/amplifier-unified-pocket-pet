@@ -5063,6 +5063,7 @@ class SourceHygieneTest(OfflineTestCase):
             gc.CoreRunner.OPS,
             frozenset(
                 {
+                    "attention",
                     "begin",
                     "abandon",
                     "stage",

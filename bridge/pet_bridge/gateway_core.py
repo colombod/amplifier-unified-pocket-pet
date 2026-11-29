@@ -42,7 +42,9 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol, TypeVar
 
-from . import companion, core
+from . import attention, companion, core
+from .reply import evaluate_reply, input_delivered
+from pathlib import Path
 from . import gateway_provider as gp
 from . import gateway_state as gs
 from .companion import CompanionError, Preflight
@@ -331,6 +333,7 @@ class CoreRunner:
             "pre_dial_admission",
             "follow_host_restart",
             "event_log",
+            "attention",
         }
     )
 
@@ -773,6 +776,50 @@ class UnifiedOps:
         if closed.is_set():
             raise core.BridgeError("stopped")
         return self._bridge.begin_after_timed_out_reply(command_id, self._binding)
+
+    def prepare_attention(self, root: str, dismiss: str | None):
+        """One private-screen read. Never dial a provider, resume, claim audio or send a command."""
+        attachment, reason = self._attachment()
+        if reason or self._binding is None:
+            raise core.BridgeError(reason or "binding_mismatch")
+        binding = self._binding
+        target = attention.scope(binding.binding_id, binding.session_id)
+        with attention.database(Path(root)) as db:
+            pending = attention.next_message(db, target, dismiss)
+            if pending is not None or dismiss is not None:
+                return pending, None
+            candidates = [(cmd, digest) for cmd, digest in self._bridge.silent_reply_candidates(binding)
+                          if not db.execute("SELECT 1 FROM inbox WHERE scope=? AND item=?",
+                                            (target, "reply-"+cmd)).fetchone()]
+        if not candidates:
+            return None, None
+        # No store or Bridge object is used by this detached read. A slow
+        # Unified GET must not occupy the one voice-operation runner.
+        client = self._client()
+        def observe():
+            return companion.detail_window(client, attachment, binding.session_id)
+        return None, (binding, candidates, observe)
+
+    def complete_attention(self, root, binding, candidates, window):
+        if self._binding != binding or self._attachment()[1]:
+            return None
+        page = window.as_page()
+        if not window.proves_newest_tail(page, binding.session_id):
+            return None
+        target = attention.scope(binding.binding_id, binding.session_id)
+        eligible = set(self._bridge.silent_reply_candidates(binding))
+        with attention.database(Path(root)) as db:
+            for cmd, digest in candidates:
+                if (cmd, digest) not in eligible or not input_delivered(page, command_id=cmd, text_sha256=digest):
+                    continue
+                reply = evaluate_reply(page, command_id=cmd, session_id=binding.session_id,
+                                       coverage_complete=window.coverage_complete, newest_tail=window)
+                if reply.status == "speak" and reply.text:
+                    body = reply.text
+                    if len(body.encode()) > 1600:
+                        body = body.encode()[:1500].decode(errors="ignore") + "… Open the conversation for the full reply."
+                    attention.publish(db, target, "reply-"+cmd, 1, "reply", body)
+            return attention.next_message(db, target)
 
     def _reconcile(self, *, pre_dial: bool = False) -> tuple[str, ...]:
         """One read of the conversation; the ids of sends it proves were delivered."""

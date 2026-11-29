@@ -1,0 +1,49 @@
+name: Pocket Pet setup on Pages
+on:
+  push:
+    branches: [pages/setup-preview]
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: pocket-setup-pages
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify the published setup preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh release download v0.3.24-setup-preview --repo "$REPO" --pattern pocket-setup-site.zip
+          echo '53c816d76710e4b7468e4fafe2dca7f53b6f4b10e645d26af9f770fe243500e1  pocket-setup-site.zip' | sha256sum --check
+          unzip -q pocket-setup-site.zip -d site
+      - name: Build the installer with the published firmware
+        working-directory: web-setup
+        run: |
+          npm ci --ignore-scripts
+          npm run build -- ../site/firmware.bin
+          cmp dist/firmware.bin ../site/firmware.bin
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web-setup/dist
+  deploy:
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.site.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: site
+        uses: actions/deploy-pages@v4

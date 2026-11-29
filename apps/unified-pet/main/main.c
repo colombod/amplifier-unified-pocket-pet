@@ -15,6 +15,9 @@
 #include "network.h"
 #include "wifi_name.h"
 #include "audio_test.h"
+#include "wake_listener.h"
+#include "wake_policy.h"
+#include "attention.h"
 #include "live_voice.h"
 #include "touch_calibration.h"
 #include "tailnet_spike.h"
@@ -29,6 +32,27 @@ static lv_obj_t *audio_panel,*audio_back,*volume_label;
 static lv_obj_t *talk_button,*talk_label,*audio_open_button,*settings_panel,*settings_gear,*microphone_icon,*mute_slash;
 static lv_obj_t *wifi_badge,*settings_connection,*settings_signal,*settings_key;
 static lv_obj_t *back_button;
+static lv_obj_t *wake_panel,*wake_note,*wake_toggle_label;
+static int64_t manual_until;
+static wake_wait_t pending_wait;
+static lv_obj_t *inbox_link,*inbox_panel,*inbox_title,*inbox_body;
+static char displayed_receipt[65];
+static void inbox_close(lv_event_t *e){lv_obj_add_flag(inbox_panel,LV_OBJ_FLAG_HIDDEN);}
+static void inbox_read(lv_event_t *e){
+    pet_message_t *msg=malloc(sizeof(*msg));if(!msg)return;
+    if(attention_copy(msg)){
+        wake_cancel();strlcpy(displayed_receipt,msg->receipt,sizeof(displayed_receipt));
+        lv_label_set_text_fmt(inbox_title,"%s · %s",msg->question?"Question":"Reply",msg->session);
+        lv_label_set_text(inbox_body,msg->body);lv_obj_clear_flag(inbox_panel,LV_OBJ_FLAG_HIDDEN);
+        lv_obj_scroll_to_y(lv_obj_get_parent(inbox_body),0,LV_ANIM_OFF);
+    }else inbox_close(NULL);
+    free(msg);
+}
+static void inbox_seen(lv_event_t *e){attention_dismiss(displayed_receipt);inbox_close(e);}
+static void wake_opened(lv_event_t *event){wake_cancel();lv_obj_clear_flag(wake_panel,LV_OBJ_FLAG_HIDDEN);}
+static void wake_closed(lv_event_t *event){wake_cancel();lv_obj_add_flag(wake_panel,LV_OBJ_FLAG_HIDDEN);}
+static void wake_toggle(lv_event_t *event){wake_enable(!wake_enabled());}
+static void wake_learn(lv_event_t *event){wake_teach();}
 static lv_obj_t *calibration_panel;
 static lv_obj_t *power_panel,*power_title,*power_message,*power_cancel,*power_confirm;
 static power_action_t power_action;
@@ -205,10 +229,12 @@ static void pet_clicked(lv_event_t *event){wave_ticks=24;}
  * connection is re-established without another tap, and this tap ends that too. */
 static void talk_clicked(lv_event_t *event){
     (void)event;live_status_t s;live_voice_snapshot(&s);
-    if(s.active)live_voice_stop();
+    if(s.active){live_voice_stop();if(wake_enabled())wake_enable(false);return;}
+    wake_cancel();
+    if(wake_releasing())manual_until=esp_timer_get_time()+1000000;
     else live_voice_start();
 }
-static void settings_clicked(lv_event_t *event){lv_obj_clear_flag(settings_panel,LV_OBJ_FLAG_HIDDEN);}
+static void settings_clicked(lv_event_t *event){wake_cancel();lv_obj_clear_flag(settings_panel,LV_OBJ_FLAG_HIDDEN);}
 static void settings_closed(lv_event_t *event){lv_obj_add_flag(settings_panel,LV_OBJ_FLAG_HIDDEN);}
 static void align_touch_clicked(lv_event_t *event){touch_calibration_begin();}
 static void audio_clicked(lv_event_t *event){lv_obj_add_flag(settings_panel,LV_OBJ_FLAG_HIDDEN);lv_obj_clear_flag(audio_panel,LV_OBJ_FLAG_HIDDEN);}
@@ -333,6 +359,12 @@ static void power_refresh(lv_timer_t *timer) {
     if(request!=POWER_NONE && diag_input && lv_indev_get_state(diag_input)==LV_INDEV_STATE_RELEASED)
         power_request(request);
 }
+/* Updating an LVGL label frees and reallocates its text, even if it is
+ * identical. Use this for ordinary labels whose text LVGL does not elide. */
+static void update_label(lv_obj_t *object,const char *text) {
+    const char *shown=lv_label_get_text(object);
+    if(!shown || strcmp(shown,text)!=0) lv_label_set_text(object,text);
+}
 static void refresh(lv_timer_t *timer) {
     diag_mark(&input_diag.loop_in);
     audio_test_reap_finished();live_voice_reap_finished();
@@ -344,7 +376,7 @@ static void refresh(lv_timer_t *timer) {
     bool closing=releasing||(voice.active&&voice.state==LIVE_CLOSING);
     bool connecting=voice.active&&voice.state==LIVE_CONNECTING;
     bool mic_on=voice.active&&!closing&&!connecting;
-    lv_label_set_text(talk_label,closing?"Closing...":connecting?"Tap to cancel":mic_on?"Mic on - tap to mute":"Mic off - tap to talk");
+
     /* Same button and microphone throughout: lit when on, struck through when off. */
     static int mic_shown=-1;
     if(mic_shown!=(int)mic_on){
@@ -357,39 +389,80 @@ static void refresh(lv_timer_t *timer) {
     else lv_obj_remove_state(settings_gear,LV_STATE_DISABLED);
     if(releasing||tailnet_busy||(a.busy && !voice.active))lv_obj_add_state(talk_button,LV_STATE_DISABLED);
     else lv_obj_remove_state(talk_button,LV_STATE_DISABLED);
-    lv_label_set_text_fmt(volume_label,"Volume %d%%",a.volume);
+    char text[96];
+    snprintf(text,sizeof(text),"Volume %d%%",a.volume);
+    update_label(volume_label,text);
     if(a.busy||tailnet_busy)lv_obj_add_state(audio_back,LV_STATE_DISABLED);
     else lv_obj_remove_state(audio_back,LV_STATE_DISABLED);
     network_status_t s;network_snapshot(&s);
     const char *signal=s.rssi>=-55?"excellent":s.rssi>=-67?"good":s.rssi>=-75?"fair":"weak";
     /* The network's name only while associated with it (wifi_name.h). */
     char connection[40];wifi_name_line(connection,sizeof(connection),s.connected,s.joining,s.ssid);
-    lv_label_set_text(settings_connection,connection);
-    if(s.connected){lv_label_set_text(wifi_badge,LV_SYMBOL_WIFI "  Connected");lv_label_set_text_fmt(settings_signal,"Signal %s",signal);}
-    else{lv_label_set_text(wifi_badge,LV_SYMBOL_WIFI "  Disconnected");lv_label_set_text(settings_signal,"");}
-    lv_obj_set_style_text_color(wifi_badge,lv_color_hex(s.connected?0x86efac:0xfbbf24),0);
-    lv_label_set_text_fmt(settings_key,"%s\nVoice: %s",
+    /* LV_LABEL_LONG_MODE_DOTS can edit the label's displayed text in place. */
+    static char last_connection[sizeof(connection)];
+    if(!lv_label_get_text(settings_connection) || strcmp(connection,last_connection)!=0) {
+        lv_label_set_text(settings_connection,connection);
+        strlcpy(last_connection,connection,sizeof(last_connection));
+    }
+    static int shown_connected=-1;
+    if(shown_connected!=(int)s.connected) {
+        shown_connected=s.connected;
+        lv_label_set_text_static(wifi_badge,s.connected?LV_SYMBOL_WIFI "  Connected":LV_SYMBOL_WIFI "  Disconnected");
+        lv_obj_set_style_text_color(wifi_badge,lv_color_hex(s.connected?0x86efac:0xfbbf24),0);
+    }
+    if(s.connected) snprintf(text,sizeof(text),"Signal %s",signal);
+    else text[0]='\0';
+    update_label(settings_signal,text);
+    snprintf(text,sizeof(text),"%s\nVoice: %s",
         !s.bridge_valid?"Bridge settings invalid":s.bridge_enabled?"Host bridge configured":s.key_saved?"Standalone OpenAI key saved":"Configure bridge or standalone key",
         voice.active?"mic on":"mic off");
+    update_label(settings_key,text);
     bool visible=s.setup&&panel_requested;
     if(visible!=was_setup) {
         was_setup=visible;
         if(visible){lv_obj_clear_flag(setup_panel,LV_OBJ_FLAG_HIDDEN);}
         else lv_obj_add_flag(setup_panel,LV_OBJ_FLAG_HIDDEN);
     }
-    lv_label_set_text(subtitle,(voice.active || voice.state==LIVE_ERROR || s.connected)?voice.message:s.joining?"Connecting Wi-Fi...":"Let's get connected");
+    update_label(subtitle,(voice.active || voice.state==LIVE_ERROR || s.connected)?voice.message:s.joining?"Connecting Wi-Fi...":"Let's get connected");
     if(s.setup) {
         char details[120];snprintf(details,sizeof(details),"%s\nPassword: %s\nThen open 192.168.4.1",s.ap_ssid,s.ap_password);
-        lv_label_set_text(wifi_details,details);lv_label_set_text(setup_message,s.joining?"Connecting to your Wi-Fi...":s.connected&&s.settings_saved?"Saved. Tap Done.":s.connected?"Not saved. Check your phone.":"Finish setup on your phone");
+        update_label(wifi_details,details);update_label(setup_message,s.joining?"Connecting to your Wi-Fi...":s.connected&&s.settings_saved?"Saved. Tap Done.":s.connected?"Not saved. Check your phone.":"Finish setup on your phone");
         char payload[160];snprintf(payload,sizeof(payload),"WIFI:T:WPA;S:%s;P:%s;;",s.ap_ssid,s.ap_password);
         static char last_payload[160];
         if(strcmp(last_payload,payload)) {lv_qrcode_update(qr,payload,strlen(payload));strlcpy(last_payload,payload,sizeof(last_payload));}
     }
+    bool teach_screen=!lv_obj_has_flag(wake_panel,LV_OBJ_FLAG_HIDDEN);
+    bool home=!visible&&!teach_screen&&lv_obj_has_flag(inbox_panel,LV_OBJ_FLAG_HIDDEN)&&lv_obj_has_flag(settings_panel,LV_OBJ_FLAG_HIDDEN)&&
+        lv_obj_has_flag(audio_panel,LV_OBJ_FLAG_HIDDEN)&&lv_obj_has_flag(power_panel,LV_OBJ_FLAG_HIDDEN)&&
+        (!calibration_panel||lv_obj_has_flag(calibration_panel,LV_OBJ_FLAG_HIDDEN));
+    bool ready=home&&!s.setup&&!s.setup_paused&&s.connected&&!s.joining&&s.bridge_valid&&s.bridge_enabled&&s.bridge_token_saved&&
+        !voice.active&&!releasing&&!tailnet_busy&&!a.busy;
+    bool configured=s.connected&&!s.joining&&s.bridge_valid&&s.bridge_enabled&&s.bridge_token_saved;
+    bool inbox_allowed=configured&&!s.setup&&!voice.active&&!tailnet_busy&&!power_running;
+    attention_allow(inbox_allowed);
+    if(home&&attention_pending()&&configured&&!voice.active)lv_obj_clear_flag(inbox_link,LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(inbox_link,LV_OBJ_FLAG_HIDDEN);
+    if(!configured||!attention_pending())lv_obj_add_flag(inbox_panel,LV_OBJ_FLAG_HIDDEN);
+    else if(!lv_obj_has_flag(inbox_panel,LV_OBJ_FLAG_HIDDEN)&&!attention_same(displayed_receipt))inbox_read(NULL);
+    /* A hands-free call can release the codec and paid media connection while
+     * Unified continues the accepted work. Its exact reply remains retrievable. */
+    bool waiting=wake_enabled()&&voice.active&&voice.state==LIVE_THINKING&&s.bridge_enabled&&attention_capable();
+    if(wake_wait_expired(&pending_wait,waiting,esp_timer_get_time()))live_voice_stop();
+    if(manual_until&&(!home||!s.connected||esp_timer_get_time()>manual_until))manual_until=0;
+    bool detected=wake_tick(ready&&!manual_until,teach_screen&&lv_obj_has_flag(power_panel,LV_OBJ_FLAG_HIDDEN));
+    if(detected||(manual_until&&!wake_releasing())){manual_until=0;live_voice_start();}
+    if(teach_screen){
+        update_label(wake_note,wake_message());
+        update_label(wake_toggle_label,wake_enabled()?"Disable wake phrase":"Enable saved phrase");
+    }
+    update_label(talk_label,closing?"Closing...":connecting?"Tap to cancel":mic_on?"Mic on - tap to mute":
+        ready&&wake_enabled()&&wake_releasing()?"Wake armed - tap to talk":"Mic off - tap to talk");
     unsigned frame;
     if(wave_ticks){frame=22+(24-wave_ticks)/6;--wave_ticks;}
     else if(s.joining || voice.state==LIVE_CONNECTING || voice.state==LIVE_THINKING || voice.state==LIVE_RECONNECTING) frame=45+(tick_count/2)%6;
     else frame=(tick_count/3)%6;
-    lv_image_set_src(pet,&frames[frame]);tick_count++;
+    if(lv_image_get_src(pet)!=&frames[frame]) lv_image_set_src(pet,&frames[frame]);
+    tick_count++;
     diag_visibility(lv_obj_has_flag(setup_panel,LV_OBJ_FLAG_HIDDEN),panel_requested);
     diag_mark(&input_diag.loop_out);
 }
@@ -413,9 +486,9 @@ void app_main(void) {
     ESP_ERROR_CHECK(audio_hardware_quiet());
     ESP_LOGI("audio_test","Boot: amplifier held off; codec/microphone not opened");
     /* Never erase user settings as an automatic response to an NVS error. */
-    ESP_ERROR_CHECK(nvs_flash_init());
+    ESP_ERROR_CHECK(nvs_flash_init());wake_init();
     network_init();audio_tests_init();live_voice_init();
-    ESP_ERROR_CHECK(tailnet_spike_init());
+    ESP_ERROR_CHECK(tailnet_spike_init());attention_init();
     lv_display_t *display=bsp_display_start();assert(display);
     ESP_ERROR_CHECK(bsp_display_backlight_on());
     bsp_display_lock(0);
@@ -432,6 +505,9 @@ void app_main(void) {
     }
     pet=lv_image_create(screen);lv_image_set_src(pet,&frames[0]);lv_image_set_scale(pet,300);lv_obj_align(pet,LV_ALIGN_CENTER,0,-10);
     lv_obj_add_flag(pet,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_event_cb(pet,pet_clicked,LV_EVENT_CLICKED,NULL);
+    inbox_link=button(screen,"Gateway message",0,0,182,inbox_read);
+    lv_obj_align(inbox_link,LV_ALIGN_TOP_MID,0,100);lv_obj_set_height(inbox_link,37);
+    lv_obj_add_flag(inbox_link,LV_OBJ_FLAG_HIDDEN);
     settings_gear=button(screen,LV_SYMBOL_SETTINGS,0,0,42,settings_clicked);
     lv_obj_set_size(settings_gear,42,42);lv_obj_align(settings_gear,LV_ALIGN_TOP_RIGHT,-12,8);
     lv_obj_set_ext_click_area(settings_gear,15);
@@ -509,8 +585,27 @@ void app_main(void) {
     lv_obj_t *alignment=button(settings_panel,"Touch alignment",0,0,280,align_touch_clicked);lv_obj_align(alignment,LV_ALIGN_TOP_MID,0,232);lv_obj_set_height(alignment,40);
     lv_obj_t *restart=button(settings_panel,"Restart",0,0,130,restart_clicked);lv_obj_align(restart,LV_ALIGN_TOP_MID,-75,282);
     lv_obj_t *shutdown=button(settings_panel,"Shut down",0,0,130,shutdown_clicked);lv_obj_align(shutdown,LV_ALIGN_TOP_MID,75,282);
+    lv_obj_t *wake_link=button(settings_panel,"Wake phrase",0,0,280,wake_opened);
+    lv_obj_align(wake_link,LV_ALIGN_TOP_MID,0,337);lv_obj_set_height(wake_link,39);
     button(settings_panel,"Back to Amplifier Assistant",0,-20,280,settings_closed);
     lv_obj_add_flag(settings_panel,LV_OBJ_FLAG_HIDDEN);
+    inbox_panel=lv_obj_create(screen);lv_obj_set_size(inbox_panel,368,448);lv_obj_center(inbox_panel);
+    lv_obj_set_style_bg_color(inbox_panel,lv_color_hex(0x0f172a),0);
+    inbox_title=label(inbox_panel,"Gateway message",316,0,14,&lv_font_montserrat_16);
+    lv_obj_t *scroller=lv_obj_create(inbox_panel);lv_obj_set_size(scroller,312,228);lv_obj_align(scroller,LV_ALIGN_TOP_MID,0,65);
+    lv_obj_set_style_bg_color(scroller,lv_color_hex(0x0f172a),0);
+    inbox_body=label(scroller,"",270,0,0,&lv_font_montserrat_16);
+    lv_obj_t *seen=button(inbox_panel,"Mark as read",0,0,260,inbox_seen);lv_obj_align(seen,LV_ALIGN_TOP_MID,0,300);
+    button(inbox_panel,"Back",0,-12,260,inbox_close);lv_obj_add_flag(inbox_panel,LV_OBJ_FLAG_HIDDEN);
+    wake_panel=lv_obj_create(screen);lv_obj_set_size(wake_panel,368,448);lv_obj_center(wake_panel);
+    lv_obj_set_style_bg_color(wake_panel,lv_color_hex(0x0f172a),0);
+    label(wake_panel,"Wake phrase",330,0,16,&lv_font_montserrat_22);
+    label(wake_panel,"Teach a short phrase in your voice. Pause between repetitions. When enabled, the pet listens locally.",310,0,66,&lv_font_montserrat_16);
+    wake_note=label(wake_panel,"Wake phrase off",310,0,160,&lv_font_montserrat_16);
+    lv_obj_t *learn=button(wake_panel,"Teach a phrase",0,0,280,wake_learn);lv_obj_align(learn,LV_ALIGN_TOP_MID,0,222);
+    lv_obj_t *toggle=button(wake_panel,"Enable saved phrase",0,0,280,wake_toggle);lv_obj_align(toggle,LV_ALIGN_TOP_MID,0,282);
+    wake_toggle_label=lv_obj_get_child(toggle,0);
+    button(wake_panel,"Back to settings",0,-20,280,wake_closed);lv_obj_add_flag(wake_panel,LV_OBJ_FLAG_HIDDEN);
     uint32_t children=lv_obj_get_child_count(screen);
     diag_install(screen);
     /* The pinned calibration component appends its full-screen overlay. Its
