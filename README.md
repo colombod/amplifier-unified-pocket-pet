@@ -25,6 +25,8 @@ In the development firmware, open **Settings → Saved Wi-Fi** and tap the netwo
 
 To add your hotspot the first time, enable it on the phone and use **USB settings** in Edge on your laptop to enter its network name and password. The phone can keep providing the hotspot throughout setup. Once the pet connects, both the hotspot and the old home network appear in **Saved Wi-Fi**. The pet remembers up to four networks. Adding a fifth replaces the least recently used one.
 
+Phone and USB setup also show **Saved Wi-Fi**. Choose an entry to reconnect or remove it from the list. The first entry is the boot preference. Removing the current network keeps the radio connected until the link drops.
+
 The connection line shows which network the radio joined. A successful selection also chooses the network for the next boot. If the selected network is unavailable, the previous preference remains available for reconnection.
 
 ## How it works

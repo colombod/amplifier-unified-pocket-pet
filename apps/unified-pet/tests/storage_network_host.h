@@ -9,7 +9,7 @@ static wifi_profiles_t profiles;
 static network_status_t state;
 static char token[33];
 enum {SELECT_SAVED_WIFI=5};
-typedef struct {int kind;bool keep_password;char ssid[33],password[64],key[256];} command_t;
+typedef struct {int kind;bool keep_password,require_known;char ssid[33],password[64],key[256];} command_t;
 static command_t queued;
 static bool queue_full;
 static int enqueue(const command_t *cmd){if(queue_full)return 0;queued=*cmd;return 1;}

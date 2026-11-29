@@ -293,6 +293,14 @@ int main(void) {
  wifi_profiles_promote(&full,"Fifth","password5",false);
  assert(full.count==NETWORK_WIFI_LIMIT && wifi_profile_index(&full,legacy_values[SSID])==full.count);
  assert(!strcmp(full.entries[1].password,"updated-password"));
+ /* Saved-list management shares the join reservation and survives restart. */
+ state.joining=true;assert(forget_wifi(blank.ssid)==ESP_ERR_INVALID_STATE);state.joining=false;
+ fail_commit=1;assert(forget_wifi(blank.ssid)!=ESP_OK && profiles.count==2);
+ assert(forget_wifi(blank.ssid)==ESP_OK && profiles.count==1);
+ command_t missing={.kind=1,.keep_password=true,.require_known=true};strcpy(missing.ssid,blank.ssid);
+ assert(queue_join(&missing)==ESP_ERR_NVS_NOT_FOUND);
+ assert(forget_wifi(legacy_values[SSID])==ESP_OK && !credentials_present);
+ network_init();assert(!profiles.count && !credentials_present && !state.joining);
  /* Simulate upgrade from the previous firmware's app-local single pair. */
  profile_length=0;own_present[SSID]=own_present[PASSWORD]=true;
  strcpy(own_value[SSID],"Home");strcpy(own_value[PASSWORD],"home-password");

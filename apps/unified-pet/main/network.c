@@ -46,7 +46,7 @@ static QueueHandle_t commands;
 static httpd_handle_t server;
 static pet_store_t storage;
 static char token[33];
-static bool credentials_present;
+static atomic_bool credentials_present;
 static esp_err_t profiles_load_error;
 static wifi_profiles_t profiles; /* state_lock protects changes and all readers */
 void network_wifi_list(network_wifi_list_t *out) {
@@ -81,7 +81,7 @@ static uint32_t now_ms(void){return (uint32_t)(esp_timer_get_time()/1000);}
 extern const unsigned char setup_html_start[] asm("_binary_setup_html_start");
 extern const unsigned char setup_html_end[] asm("_binary_setup_html_end");
 enum { SELECT_SAVED_WIFI=5 };
-typedef struct { int kind; bool keep_password; char ssid[33], password[64], key[256]; } command_t;
+typedef struct { int kind; bool keep_password,require_known; char ssid[33], password[64], key[256]; } command_t;
 static power_gate_t activity;
 bool network_activity_begin(void) {return power_activity_begin(&activity);}
 void network_activity_end(void) {power_activity_end(&activity);}
@@ -101,7 +101,7 @@ static esp_err_t queue_join(command_t *cmd) {
     unsigned i=wifi_profile_index(&profiles,cmd->ssid);
     if(state.joining || state.setup_paused)err=ESP_ERR_INVALID_STATE;
     else if(profiles_load_error!=ESP_OK)err=profiles_load_error;
-    else if(cmd->kind==SELECT_SAVED_WIFI && i==profiles.count)err=ESP_ERR_NVS_NOT_FOUND;
+    else if((cmd->kind==SELECT_SAVED_WIFI || cmd->require_known) && i==profiles.count)err=ESP_ERR_NVS_NOT_FOUND;
     else if(cmd->kind==SELECT_SAVED_WIFI && state.connected && !strcmp(state.ssid,cmd->ssid) && i==0 && !state.setup) {
         state.switch_result=WIFI_SWITCH_IDLE;
     } else {
@@ -273,6 +273,8 @@ static cJSON *setup_status(bool phone) {
     cJSON_AddStringToObject(o,"ssid",s.ssid);
     network_wifi_list_t known;
     network_wifi_list(&known);
+    cJSON *names=cJSON_AddArrayToObject(o,"saved_networks");
+    if(names)for(unsigned i=0;i<known.count;i++)cJSON_AddItemToArray(names,cJSON_CreateString(known.names[i]));
     if(known.count)cJSON_AddStringToObject(o,"saved_ssid",known.names[0]);
     cJSON_AddStringToObject(o,"message",s.message);
     if(phone)cJSON_AddStringToObject(o,"token",token);
@@ -350,6 +352,39 @@ static esp_err_t scan_get(httpd_req_t *req) {
     if(out.error)return httpd_resp_send_err(req,out.code,out.error);
     return json_reply(req,out.value);
 }
+/* Manual and automatic joins reserve state.joining under this same lock.
+ * Keep the existing radio connection if its entry is removed. An empty
+ * persisted table shadows the old single-network fallback across reboots. */
+static esp_err_t forget_wifi(const char *ssid) {
+    xSemaphoreTake(state_lock,portMAX_DELAY);
+    unsigned i=wifi_profile_index(&profiles,ssid);
+    esp_err_t err=profiles_load_error;
+    if(state.joining || state.setup_paused)err=ESP_ERR_INVALID_STATE;
+    if(err==ESP_OK && i==profiles.count)err=ESP_ERR_NVS_NOT_FOUND;
+    if(err==ESP_OK) {
+        wifi_profiles_t next=profiles;
+        next.count--;
+        memmove(next.entries+i,next.entries+i+1,(next.count-i)*sizeof(*next.entries));
+        memset(next.entries+next.count,0,sizeof(*next.entries));
+        err=nvs_set_blob(storage.own,"wifi_profiles",&next,sizeof(next));
+        if(err==ESP_OK) {
+            err=nvs_commit(storage.own);
+            if(err!=ESP_OK) {
+                esp_err_t rollback=nvs_set_blob(storage.own,"wifi_profiles",&profiles,sizeof(profiles));
+                if(rollback==ESP_OK)rollback=nvs_commit(storage.own);
+                if(rollback!=ESP_OK)profiles_load_error=rollback;
+            }
+        }
+        if(err==ESP_OK) {
+            profiles=next;
+            credentials_present=next.count>0;
+            refresh_bridge_mode();
+        }
+        memset(&next,0,sizeof(next));
+    }
+    xSemaphoreGive(state_lock);
+    return err;
+}
 static esp_err_t apply_settings(setup_reply_t *reply_out,cJSON *json) {
     if(!json)return setup_error(reply_out,HTTPD_400_BAD_REQUEST,"Invalid setup JSON");
     cJSON *action=cJSON_GetObjectItemCaseSensitive(json,"action");
@@ -357,6 +392,21 @@ static esp_err_t apply_settings(setup_reply_t *reply_out,cJSON *json) {
     for(cJSON *i=json->child;i;i=i->next)if(i->string&&!strcmp(i->string,"action"))actions++;
     if(actions>1){cJSON_Delete(json);return setup_error(reply_out,HTTPD_400_BAD_REQUEST,"Duplicate setup action");}
     if(action) {
+        if(cJSON_IsString(action) && (!strcmp(action->valuestring,"wifi_select") || !strcmp(action->valuestring,"wifi_forget"))) {
+            const cJSON *name=cJSON_GetObjectItemCaseSensitive(json,"ssid");
+            bool valid=cJSON_GetArraySize(json)==2 && cJSON_IsString(name) && name->valuestring[0] && strlen(name->valuestring)<=32;
+            if(!valid){cJSON_Delete(json);return setup_error(reply_out,HTTPD_400_BAD_REQUEST,"Choose a saved network");}
+            bool forget=!strcmp(action->valuestring,"wifi_forget");
+            command_t cmd={.kind=1,.keep_password=true,.require_known=true};
+            strlcpy(cmd.ssid,name->valuestring,sizeof(cmd.ssid));
+            cJSON_Delete(json);
+            esp_err_t err=forget?forget_wifi(cmd.ssid):queue_join(&cmd);
+            memset(&cmd,0,sizeof(cmd));
+            if(err!=ESP_OK)return setup_error(reply_out,HTTPD_400_BAD_REQUEST,"Saved network unavailable or busy. Refresh and try again.");
+            cJSON *reply=cJSON_CreateObject();
+            cJSON_AddBoolToObject(reply,forget?"removed":"joining",true);
+            return setup_result(reply_out,reply);
+        }
         if(cJSON_IsString(action)&&!strcmp(action->valuestring,"wake_phrase")) {
             cJSON *value=cJSON_GetObjectItemCaseSensitive(json,"enabled");
             bool valid=cJSON_IsBool(value)&&json->child&&json->child->next&&!json->child->next->next;
