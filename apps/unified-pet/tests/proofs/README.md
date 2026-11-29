@@ -31,6 +31,14 @@ On the V2 board with the hotspot associated and the microphone off, the earlier 
 
 [DisplayRam.lean](DisplayRam.lean) proves that reclaiming one 22,080-byte internal strip covers the observed shortfall with up to 2,851 bytes of additional internal consumption. It also proves that falling back to the original heap gives no credit, and one byte beyond that margin fails the internal limit. The model takes the measured largest block as a separate premise. The proof runner compares 36 decisions around the three limits with the compiled C guard. Physical allocation, free-block geometry, UI timing and TLS under load still require measurement.
 
+To check the built driver on the host, run the following from `apps/unified-pet` with the original component cache used for the build. It checks the generated driver byte for byte outside the rotation allocation, then compiles its allocation expression and exercises PSRAM success, internal fallback, both heaps exhausted, and an explicit DMA request.
+
+```sh
+python3 tests/proofs/check_rotation_allocation.py \
+  "$PET_COMPONENT_CACHE/esp_lvgl_port/src/lvgl9/esp_lvgl_port_disp.c" \
+  build/pet_lvgl_port_disp.c
+```
+
 ## Tunnel shutdown ownership
 
 [TunnelShutdown.lean](TunnelShutdown.lean) asks whether a worker can still touch shared state after its owner reclaims it. The worker’s access rule deliberately ignores whether the owner has freed the resource. This makes premature reclamation detectable.
