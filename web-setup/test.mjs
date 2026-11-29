@@ -66,8 +66,17 @@ try {
   await page.click("#connect");await page.getByRole("button",{name:/Amplifier-Assistant-CAFE/}).click();
   assert.equal(await page.locator("#settings").isVisible(),false);
   assert(await page.evaluate(()=>framesReceived.every(f=>f.op==="identify")));
-  await page.fill("#pair","wrong-pin");await page.click("#usePet");await page.waitForFunction(()=>document.querySelector("#usbStatus").textContent.includes("Pairing refused"));
+  const reveal=page.getByRole("checkbox",{name:"Show password",exact:true});
+  assert.equal(await page.locator("#pair").getAttribute("type"),"password");
+  await page.fill("#pair","wrong-pin");
+  await reveal.check();assert.equal(await page.locator("#pair").getAttribute("type"),"text");
+  assert.equal(await page.inputValue("#pair"),"wrong-pin");
+  await reveal.uncheck();assert.equal(await page.locator("#pair").getAttribute("type"),"password");
+  await reveal.check();await page.locator("#pair").press("Enter");await page.waitForFunction(()=>document.querySelector("#usbStatus").textContent.includes("Pairing refused"));
+  assert.equal(await reveal.isChecked(),false);
+  assert.equal(await page.locator("#pair").getAttribute("type"),"password");
   await page.fill("#pair","test-pet");await page.click("#usePet");await page.waitForSelector("#settings:enabled");
+  assert.equal(await reveal.isVisible(),false);
   assert.equal(await page.inputValue('[name=ssid]'),"pet Wi-Fi");
   await page.getByText("Wake phrase",{exact:true}).click();await page.click("#wake-switch");
   await page.waitForFunction(()=>document.querySelector("#wake-switch").textContent==="Disable wake phrase");

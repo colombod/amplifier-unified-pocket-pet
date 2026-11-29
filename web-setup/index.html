@@ -21,8 +21,11 @@
 <p role="status" id="usbStatus">Ready to pair</p>
 <div id="identity" hidden><h3 id="identityTitle">Is this your pet?</h3>
 <dl class="facts"><dt>Firmware</dt><dd id="petVersion"></dd><dt id="networkLabel">Setup network</dt><dd id="petNetwork"></dd></dl>
-<label id="pairLabel">Setup password<input type="password" id="pair" maxlength="16" autocomplete="off"></label>
-<button class="primary" id="usePet">Use this pet</button> <button id="disconnect">Disconnect</button></div>
+<form id="pairForm">
+<label id="pairLabel">Setup password<input type="password" id="pair" maxlength="16" spellcheck="false" autocapitalize="none" autocomplete="off"></label>
+<label class="check" id="showPairLabel"><input type="checkbox" id="showPair" aria-controls="pair">Show password</label>
+<button class="primary" id="usePet" type="submit">Use this pet</button> <button id="disconnect" type="button">Disconnect</button>
+</form></div>
 <fieldset id="settings" disabled hidden><legend>Pet settings</legend>
 <form id="wifi"><h3>Wi-Fi</h3>
 <div id="wifiScan" hidden><label for="networks">Nearby networks</label><select id="networks"><option value="">Enter a network name</option></select> <button id="scan" type="button">Scan networks</button></div><label>2.4 GHz network name<input name="ssid" maxlength="32" required></label><label>Wi-Fi password<small id="wifiPassHint"></small><input name="password" type="password" maxlength="63" autocomplete="off"></label><label>Standalone OpenAI key <small>Optional with a configured bridge or saved key</small><input type="password" name="key" maxlength="255" autocomplete="off"></label><button>Connect to Wi-Fi</button></form>
