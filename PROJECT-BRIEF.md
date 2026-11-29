@@ -284,6 +284,8 @@ tunnel worker-exit fix and its regression tests; `ba5575f` contains the packet
 self-loop guard. These are candidate changes to port and review, not evidence
 that the current firmware can run a voice call through Tailscale.
 
+The first off-home increment on this branch repairs tunnel-worker teardown and extracts verified streaming TLS over a caller-owned nonblocking socket. The existing HTTP probe uses the new stream. The shared host suite exercises partial worker starts, timeout retention and real TLS in both directions, including rejection of a wrong hostname. The production voice WebSocket still opens the LAN connection. A socket-pair test does not exercise the tailnet or the device.
+
 | Work after LAN acceptance | Exit condition | Planning allowance |
 | --- | --- | --- |
 | Port the teardown and borrowed-socket pieces onto the accepted firmware. Keep LAN the default and preserve the provisioned identity and settings. | Stop or failed setup releases only resources whose workers have exited. A tailnet selection never silently falls back to LAN. | 1–2 engineer-days |

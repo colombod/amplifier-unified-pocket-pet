@@ -2688,7 +2688,7 @@ void ml_coord_task(void *arg) {
                              pdFALSE, pdFALSE, portMAX_DELAY);
         if (wb & ML_EVT_SHUTDOWN_REQUEST) {
             ESP_LOGI(TAG, "Shutdown requested before WiFi, exiting");
-            ml_task_finished(ml,2,ML_DONE_COORD);
+            ml_task_finished(ml, ML_WORKER_COORD);
             return;
         }
     }
@@ -3156,5 +3156,5 @@ void ml_coord_task(void *arg) {
     lp_reset();
 
     ESP_LOGI(TAG, "Coord task exiting");
-    ml_task_finished(ml,2,ML_DONE_COORD);
+    ml_task_finished(ml, ML_WORKER_COORD);
 }

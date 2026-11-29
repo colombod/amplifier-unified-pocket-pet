@@ -52,10 +52,7 @@ Run `node tests/setup_page_test.mjs` for independent save/pending/edit behavior.
 
 Bounded physical Tailscale/TLS/HTTP success and persisted identity reuse are recorded in the workspace evidence. This does not qualify continuous audio over Tailscale, off-site operation or coexistence with the UI. The restrictions below describe the current spike implementation, not the final product architecture.
 
-Do not run the diagnostic tunnel until its shutdown race is repaired and verified.
-Source review found that a task-done event can wake destruction while the signaling
-task still accesses the event group. The earlier bounded probe did not prove safe
-teardown; retain resources whenever task exit has not been established.
+The feature branch replaces event-group completion signals with a final per-worker release store. Shutdown waits for all workers it started. A timeout retains the runtime. The shared host suite covers partial starts, delayed releases and repeated stop. Physical teardown/reconnect still needs qualification on this revision before enabling the device path.
 
 `tailnet_spike` is boot-idle and starts only from Settings or USB Serial/JTAG commands `tailnet start`, `tailnet cancel`, `tailnet status` (newline terminated, 31-byte input cap, unknown input discarded without echo). Init creates one idle test worker plus the USB receiver; saving any phone setting never connects. Voice/local audio and the spike share atomic exclusive admission. Failed teardown retains the runtime and blocks retry/audio until restart; never free it or restart it to conceal missing task-exit proof.
 
@@ -104,7 +101,7 @@ Recheck `amplifier_web/device_pairing.py` `permits_companion` in the Unified rel
 ### Tailscale: what exists
 
 - Works: the gateway host reaches Unified over Tailscale. The pet reaches the gateway on the same LAN.
-- Not built: the pet away from the gateway's LAN. The firmware accepts only private LAN addresses (10/8, 172.16/12, 192.168/16) for the gateway, voice does not use the device's own Tailscale, and that device-side code is a connectivity spike with an unrepaired shutdown race (see above). The gateway's optional Tailnet listener has no device counterpart yet.
+- Not built: the pet away from the gateway's LAN. The firmware accepts only private LAN addresses (10/8, 172.16/12, 192.168/16) for the gateway, voice does not use the device's own Tailscale, and that device-side code is a connectivity spike with host-tested teardown (see above). The gateway's optional Tailnet listener has no device counterpart yet.
 
 ## Current promises and historical prototype references
 
