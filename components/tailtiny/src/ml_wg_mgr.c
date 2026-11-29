@@ -1653,7 +1653,7 @@ static void wg_mgr_exit(tailtiny_t *ml) {
         if (!busy) break;
         vTaskDelay(1);
     }
-    ml_task_finished(ml,3,ML_DONE_WG);
+    ml_task_finished(ml, ML_WORKER_WG);
 }
 
 void ml_wg_mgr_task(void *arg) {
@@ -1827,8 +1827,7 @@ void ml_wg_mgr_task(void *arg) {
     /* Stop packet/map producers before removing the consumer/netif. If any
      * producer is stuck this task remains owned; tailtiny_stop times out and
      * retains everything rather than freeing a context still in use. */
-    EventBits_t producers=ml->started_tasks&(ML_DONE_NET|ML_DONE_DERP|ML_DONE_COORD);
-    xEventGroupWaitBits(ml->events,producers,pdFALSE,pdTRUE,portMAX_DELAY);
+    ml_wait_workers(ml, ML_WORKER_WG, portMAX_DELAY);
     /* Shutdown WireGuard interface */
     if (ml->wg_netif) {
         struct netif *netif = (struct netif *)ml->wg_netif;

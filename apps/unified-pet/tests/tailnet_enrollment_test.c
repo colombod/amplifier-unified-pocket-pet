@@ -79,7 +79,8 @@ struct tailtiny_s {
     void *config_httpd,*events,*heavy_mem_lock;
     QueueHandle_t derp_tx_queue,disco_rx_queue,wg_rx_queue,stun_rx_queue,coord_cmd_queue,peer_update_queue;
     void *net_io_task,*derp_tx_task,*coord_task,*wg_mgr_task;
-    EventBits_t started_tasks;
+    unsigned started_workers;
+    uint32_t released[4];
     char nvs_auth_key[96],nvs_device_name[48],ctrl_host[64];
     uint8_t debug_flags;
     uint8_t machine_private_key[32],machine_public_key[32],wg_private_key[32],wg_public_key[32];
@@ -163,8 +164,8 @@ static void *xSemaphoreCreateBinary(void) {return &nonsecret_handle;}
 static void xSemaphoreGive(void *h) {(void)h;}
 static void *xQueueCreate(unsigned n,size_t sz) {(void)n;(void)sz;return &nonsecret_handle;}
 static void xEventGroupSetBits(void *h,unsigned bits) {(void)h;(void)bits;}
-static unsigned xEventGroupWaitBits(void *h,unsigned bits,int a,int b,unsigned t) {
-    (void)h;(void)a;(void)b;(void)t;return bits;
+static bool ml_wait_workers(tailtiny_t *ml,unsigned count,unsigned timeout) {
+    (void)ml;(void)timeout;assert(count==0);return true; /* enrollment fixture starts no tasks */
 }
 static void ml_derp_wake(tailtiny_t *ml) {(void)ml;}
 static void ml_wg_notify(tailtiny_t *ml) {(void)ml;}
