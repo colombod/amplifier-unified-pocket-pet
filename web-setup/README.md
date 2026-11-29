@@ -37,4 +37,4 @@ If the USB backup stops, flashing stays disabled. The installer attempts a norma
 
 ## Build and verify
 
-Run `npm ci`, then `npm run build` to reproduce the public setup site. Run `npm test -- --settings-only` to check phone instructions, USB settings with simulated devices, and the contents of the published site.
+Run `npm ci`, then `npm run build` to reproduce the public setup site. Run `npm test` to check phone instructions, USB settings with simulated devices, and the contents of the published site.
