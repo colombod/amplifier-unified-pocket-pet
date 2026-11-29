@@ -25,6 +25,8 @@ static void spike_log(const char *tag,const char *format,...);
 /* Minimal network hardware seam shapes used by the extracted run body. */
 typedef struct { bool connected,joining,setup_paused,tailscale_key_saved; } network_status_t;
 typedef struct { char host[64]; uint16_t port; } setup_unified_target_t;
+typedef struct {bool enabled;char fqdn[64];uint16_t port;} setup_bridge_t;
+static bool gateway_fixture;
 static int lock;
 static tailnet_spike_status_t status;
 static atomic_int owner;
@@ -101,6 +103,9 @@ static esp_err_t network_copy_unified_target(setup_unified_target_t *out) {
     if(!invalid_target)strcpy(out->host,"node.example");
     out->port=8941;return target_error;
 }
+static esp_err_t network_copy_bridge(setup_bridge_t *out) {
+    target_calls++;out->enabled=gateway_fixture;strcpy(out->fqdn,"gateway.example");out->port=9443;return ESP_OK;
+}
 static esp_err_t network_copy_tailscale_auth_key(char *out,size_t capacity) {
     (void)out;(void)capacity;abort(); /* Must never read any credential here. */
 }
@@ -127,8 +132,8 @@ static void esp_sntp_stop(void) {abort();}
 
 esp_err_t tailtiny_init_checked(const tailtiny_config_t *cfg,tailtiny_t **out) {
     assert(paused_heap&&status.listener_paused&&status.state==TAILNET_IDENTITY);
-    assert(cfg->peer_port==8941&&!strcmp(cfg->peer_fqdn,"node.example"));
-    assert(!cfg->auth_key[0]&&cfg->copy_bootstrap_key==network_copy_tailscale_auth_key);
+    assert(cfg->peer_port==(gateway_fixture?9443:8941)&&!strcmp(cfg->peer_fqdn,gateway_fixture?"gateway.example":"node.example"));
+    assert(!cfg->auth_key[0]&&cfg->copy_bootstrap_key==(gateway_fixture?NULL:network_copy_tailscale_auth_key));
     assert(cfg->max_peers==1);
     init_calls++;
     *out=create_runtime?(tailtiny_t *)&runtime_marker:NULL;
@@ -157,6 +162,7 @@ esp_err_t tailnet_tls_probe(int fd,const char *host,uint16_t port,uint64_t until
     tailtiny_cancel_fn cancel,void *arg,void (*http)(void *),tailnet_tls_result_t *out) {
     (void)fd;(void)host;(void)port;(void)until;(void)cancel;(void)arg;(void)http;(void)out;abort();
 }
+#define tailnet_gateway_tls_probe tailnet_tls_probe
 #include "spike-production.inc"
 
 static unsigned cases;
@@ -194,30 +200,32 @@ static void rejected(void) {
     assert(status.error_stage==TAILNET_PREFLIGHT);restored();
 }
 int main(void) {
-    reset();after[0]=192031;recover_at=1100;run();
+    reset();run(true);assert(status.error==ESP_ERR_INVALID_STATE && !init_calls && !pause_calls);
+    reset();gateway_fixture=true;run(true);assert(init_calls==1);gateway_fixture=false;
+    reset();after[0]=192031;recover_at=1100;run(false);
     assert(init_calls==1);admitted();assert(delay_calls==4);
     assert(ram_logs==1&&logged_initial==192031&&logged_final==256*1024&&logged_max==256*1024);
     assert(logged_wait==100&&logged_passed==1);completed("delayed-internal-reclaim-100ms");
     reset();before[0]=184375;before[1]=86016;before[2]=8292508;
-    run();
+    run(false);
     /* RED on old ordering: no pause/init occurs, even with sufficient after[]. */
     assert(pause_calls==1);admitted();
     assert(status.internal_min==184375); /* Historical minima must NOT gate admission. */
     assert(delay_calls==0&&logged_wait==0&&logged_passed==1&&ram_logs==1);
     completed("low-before-high-after");
 
-    reset();after[0]=200*1024-1;run();rejected();completed("low-after-restores-once");
-    reset();before[0]=184375;invalid_target=true;run();
+    reset();after[0]=200*1024-1;run(false);rejected();completed("low-after-restores-once");
+    reset();before[0]=184375;invalid_target=true;run(false);
     assert(!pause_calls&&!resume_calls&&!init_calls&&status.error==ESP_ERR_INVALID_STATE);
     assert(status.cleaned_up&&atomic_load(&owner)==0);completed("blank-target-no-pause");
-    reset();target_error=ESP_FAIL;run();
+    reset();target_error=ESP_FAIL;run(false);
     assert(!pause_calls&&!init_calls&&status.error==ESP_FAIL);completed("invalid-target-no-pause");
-    reset();pause_error=ESP_ERR_TIMEOUT;run();
+    reset();pause_error=ESP_ERR_TIMEOUT;run(false);
     assert(pause_calls==1&&!resume_calls&&!init_calls);
     assert(status.restart_required&&status.active&&!status.cleaned_up);
     assert(atomic_load(&owner)==1&&!tailnet_spike_audio_acquire());
     completed("pause-failure-retains-uncertainty-fence");
-    reset();after[0]=200*1024-1;resume_error=ESP_FAIL;run();
+    reset();after[0]=200*1024-1;resume_error=ESP_FAIL;run(false);
     assert(pause_calls==1&&resume_calls==1&&!init_calls&&status.error==ESP_ERR_TIMEOUT);
     assert(status.restart_required&&status.active&&!status.cleaned_up&&status.listener_paused);
     assert(atomic_load(&owner)==1&&!tailnet_spike_audio_acquire());
@@ -225,18 +233,18 @@ int main(void) {
 
     const size_t thresholds[]={200*1024,32*1024,3*1024*1024};
     for(unsigned dimension=0;dimension<3;dimension++)for(int delta=-1;delta<=1;delta++) {
-        reset();after[dimension]=thresholds[dimension]+delta;run();
+        reset();after[dimension]=thresholds[dimension]+delta;run(false);
         if(delta<0)rejected();else admitted();
         char name[64];snprintf(name,sizeof(name),"boundary-%u-%+d",dimension,delta);completed(name);
     }
-    reset();atomic_store(&cancelled,true);run();
+    reset();atomic_store(&cancelled,true);run(false);
     assert(!pause_calls&&!init_calls&&status.state==TAILNET_CANCELLED);completed("cancel-before-pause");
     for(unsigned floor=0;floor<3;floor++) {
         reset();
         if(floor==0)before[0]=32*1024-1;
         if(floor==1)before[2]=512*1024-1;
         if(floor==2)stack_free=1023;
-        run();assert(!pause_calls&&!init_calls&&status.error==ESP_ERR_NO_MEM);
+        run(false);assert(!pause_calls&&!init_calls&&status.error==ESP_ERR_NO_MEM);
         completed("runtime-floor-before-pause");
     }
     for(unsigned condition=0;condition<3;condition++) {
@@ -244,40 +252,40 @@ int main(void) {
         if(condition==0)net.connected=false;
         if(condition==1)net.joining=true;
         if(condition==2)net.setup_paused=true;
-        run();assert(!target_calls&&!pause_calls&&!init_calls&&status.error==ESP_ERR_INVALID_STATE);
+        run(false);assert(!target_calls&&!pause_calls&&!init_calls&&status.error==ESP_ERR_INVALID_STATE);
         completed("invalid-network-before-pause");
     }
-    reset();create_runtime=true;run();
+    reset();create_runtime=true;run(false);
     assert(diag_logs==1&&destroy_calls==1);restored();completed("stable-peer-diag-once-before-destroy");
-    reset();create_runtime=stop_failure=true;run();
+    reset();create_runtime=stop_failure=true;run(false);
     assert(diag_logs==1&&!destroy_calls&&!resume_calls&&status.restart_required&&atomic_load(&owner)==1);
     completed("live-peer-diag-once-retains-fence");
     for(unsigned dimension=0;dimension<3;dimension++) {
-        reset();after[dimension]=thresholds[dimension]-1;recover_at=1100;run();admitted();
+        reset();after[dimension]=thresholds[dimension]-1;recover_at=1100;run(false);admitted();
         assert(delay_calls==4&&logged_wait==100&&logged_passed==1);
         completed("delayed-each-tuple-dimension");
     }
-    reset();after[0]=192031;after[1]=32767;after[2]=3*1024*1024-1;run();rejected();
+    reset();after[0]=192031;after[1]=32767;after[2]=3*1024*1024-1;run(false);rejected();
     assert(clock_ms==3000&&delay_calls==80&&ram_logs==1&&logged_wait==2000&&!logged_passed);
     completed("never-recover-2s-restore-once");
-    reset();after[0]=192031;cancel_at=1100;run();
+    reset();after[0]=192031;cancel_at=1100;run(false);
     assert(!init_calls&&status.error==ESP_ERR_TIMEOUT&&status.state==TAILNET_CANCELLED);
     assert(delay_calls==4&&ram_logs==1&&!logged_passed);restored();completed("cancel-during-reclaim-wait");
-    reset();after[0]=192031;overall=1113;run();
+    reset();after[0]=192031;overall=1113;run(false);
     assert(!init_calls&&status.error==ESP_ERR_TIMEOUT&&clock_ms==1113&&delay_calls==5);
     assert(ram_logs==1&&logged_wait==113&&!logged_passed);restored();completed("global-deadline-caps-final-yield");
-    reset();after[0]=192031;floor_at=1100;run();
+    reset();after[0]=192031;floor_at=1100;run(false);
     assert(!init_calls&&status.error==ESP_ERR_NO_MEM&&memory_failed);
     assert(delay_calls==4&&ram_logs==1&&!logged_passed);restored();completed("runtime-floor-during-wait");
-    reset();after[0]=192031;recover_at=1100;cancel_at=1100;run();
+    reset();after[0]=192031;recover_at=1100;cancel_at=1100;run(false);
     assert(!init_calls&&status.error==ESP_ERR_TIMEOUT&&status.state==TAILNET_CANCELLED);
     assert(!logged_passed);restored();completed("cancel-wins-simultaneous-recovery");
-    reset();after[0]=192031;recover_at=1100;overall=1100;run();
+    reset();after[0]=192031;recover_at=1100;overall=1100;run(false);
     assert(!init_calls&&status.error==ESP_ERR_TIMEOUT&&!logged_passed);
     restored();completed("global-deadline-wins-simultaneous-recovery");
-    reset();after[0]=192031;recover_at=3000;run();admitted();
+    reset();after[0]=192031;recover_at=3000;run(false);admitted();
     assert(delay_calls==80&&logged_wait==2000&&logged_passed);completed("recovery-at-local-limit");
-    reset();after[0]=192031;recover_at=3025;run();rejected();
+    reset();after[0]=192031;recover_at=3025;run(false);rejected();
     assert(delay_calls==80&&logged_wait==2000&&!logged_passed);completed("no-wait-beyond-local-limit");
     printf("PASS spike total=%u (actual production control flow; no allocator/hardware proof)\n",cases);
     return 0;
